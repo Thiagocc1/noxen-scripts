@@ -34,22 +34,23 @@ espFolder.Name = "OverlayVisuals"
 espFolder.Parent = gui
 local state = {
     espEnabled = true,
-    showKiller = true,
-    showSurvivors = true,
-    showNames = true,
-    showGens = true,
-    showGenProg = true,
-    showWindows = true,
-    showPallets = true,
-    showExits = true,
-    showHooks = true,
+    showKiller = false,
+    showSurvivors = false,
+    showNames = false,
+    showGens = false,
+    showGenProg = false,
+    showWindows = false,
+    showPallets = false,
+    showExits = false,
+    showHooks = false,
     showZombies = false,
     showExitProg = false,
-    autoSkillCheck = true,
-    instaVault = true,
-    pistolAimbot = true,
+    autoSkillCheck = false,
+    instaVault = false,
+    pistolAimbot = false,
     fullbright = false,
     noFog = false,
+    fovChanged = false,
     fovValue = math.floor((workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView) or 70),
     autoParry = false,
     parryDist = 5,
@@ -225,7 +226,9 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
         end
     end
     if workspace.CurrentCamera and state.fovValue and state.fovValue ~= defaultFov then
+        if state.fovChanged and workspace.CurrentCamera then
         workspace.CurrentCamera.FieldOfView = state.fovValue
+    end
     end
 end))
 task.spawn(function()
@@ -952,7 +955,7 @@ end
 
 local HttpService = game:GetService("HttpService")
 local StatsService = game:GetService("Stats")
-local SAVE_FILE = "noxen_distrito_autosave.json"
+local SAVE_FILE = "noxen_district_v2.json"
 local SavedState = {}
 pcall(function()
     local rf = readfile or (syn and syn.readfile)
@@ -1027,6 +1030,32 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.AutoLocalize = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = GuiParent
+
+local SoundService = game:GetService("SoundService")
+local function PlayBubbleClick()
+    pcall(function()
+        local s = Instance.new("Sound")
+        s.SoundId = "rbxassetid://6895079853"
+        s.Volume = 0.35
+        s.PlaybackSpeed = 1.05
+        s.Parent = SoundService
+        s:Play()
+        s.Ended:Connect(function()
+            if s and s.Parent then s:Destroy() end
+        end)
+        task.delay(1.5, function()
+            if s and s.Parent then s:Destroy() end
+        end)
+    end)
+end
+
+local function HookBubbleSound(obj)
+    if obj:IsA("GuiButton") and not obj:GetAttribute("NoxenBubbleHooked") then
+        obj:SetAttribute("NoxenBubbleHooked", true)
+        obj.MouseButton1Click:Connect(PlayBubbleClick)
+    end
+end
+Track(ScreenGui.DescendantAdded:Connect(HookBubbleSound))
 
 local Main = Instance.new("CanvasGroup")
 Main.Name = "Main"
@@ -1172,7 +1201,7 @@ local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(0, 340, 0, 19)
 TitleLbl.Position = UDim2.new(0, 58, 0, 9)
 TitleLbl.BackgroundTransparency = 1
-TitleLbl.Text = "NOXEN HUB"
+TitleLbl.Text = "NOXEN"
 TitleLbl.Font = Enum.Font.GothamBold
 TitleLbl.TextSize = 14.5
 TitleLbl.TextColor3 = Theme.Accent
@@ -1793,6 +1822,7 @@ function NoxenHub:Notify(title, msg, duration)
     card.BackgroundTransparency = 1
     card.GroupTransparency = 1
     card.BorderSizePixel = 0
+    card.Active = true
     card.Parent = wrap
     local cc = Instance.new("UICorner")
     cc.CornerRadius = UDim.new(0, 13)
@@ -1882,21 +1912,36 @@ function NoxenHub:Notify(title, msg, duration)
         Position = UDim2.new(0, 0, 0, 0),
         GroupTransparency = 0
     }):Play()
-    TweenService:Create(prog, TweenInfo.new(dur, Enum.EasingStyle.Linear), {
-        Size = UDim2.new(0, 0, 0, 2)
-    }):Play()
 
-    task.delay(dur, function()
-        if card and card.Parent then
-            TweenService:Create(card, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
-                Position = UDim2.new(0, 320, 0, 0),
-                GroupTransparency = 1
-            }):Play()
-            task.delay(0.26, function()
-                if wrap and wrap.Parent then wrap:Destroy() end
-            end)
+    local hovered = false
+    local elapsed = 0
+    local dismissed = false
+    card.MouseEnter:Connect(function() hovered = true end)
+    card.MouseLeave:Connect(function() hovered = false end)
+
+    local nConn
+    nConn = Track(RunService.RenderStepped:Connect(function(dt)
+        if dismissed or not card or not card.Parent then
+            if nConn then nConn:Disconnect() end
+            return
         end
-    end)
+        if not hovered then
+            elapsed += dt
+            local rem = math.clamp(1 - (elapsed / dur), 0, 1)
+            prog.Size = UDim2.new(rem, 0, 0, 2)
+            if elapsed >= dur then
+                dismissed = true
+                if nConn then nConn:Disconnect() end
+                TweenService:Create(card, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+                    Position = UDim2.new(0, 320, 0, 0),
+                    GroupTransparency = 1
+                }):Play()
+                task.delay(0.26, function()
+                    if wrap and wrap.Parent then wrap:Destroy() end
+                end)
+            end
+        end
+    end))
 end
 
 function NoxenHub:AddTab(name, iconId)
@@ -3973,11 +4018,6 @@ WorldESPTab:AddToggleWithColor("Hook Aura", SyncSavedToggle("Hook Aura", "showHo
 end, function(c)
     DIST_API.state.hookColor = c
 end)
-WorldESPTab:AddToggleWithColor("Zombie ESP", SyncSavedToggle("Zombie ESP", "showZombies", false), SyncSavedColor("Zombie ESP", "zombieColor", DIST_API.state.zombieColor), function(v)
-    DIST_API.state.showZombies = v
-end, function(c)
-    DIST_API.state.zombieColor = c
-end)
 
 local HelpersTab = NoxenHub:AddTab("Helpers", Icons.Sword)
 HelpersTab:AddSection("Player Helpers")
@@ -4003,8 +4043,8 @@ HelpersTab:AddToggle("No Pickup Slow (Killer)", SyncSavedToggle("No Pickup Slow 
     DIST_API.state.noPickupSlow = v
 end)
 
-local VisualsTab = NoxenHub:AddTab("Visuals", Icons.User)
-VisualsTab:AddSection("Visuals")
+local VisualsTab = NoxenHub:AddTab("Map", Icons.Sparkles)
+VisualsTab:AddSection("Map")
 VisualsTab:AddToggle("Fullbright", SyncSavedToggle("Fullbright", "fullbright", false), function(v)
     DIST_API.state.fullbright = v
     if not v and not DIST_API.state.noFog and DIST_API.restoreLighting then pcall(DIST_API.restoreLighting) end
@@ -4014,7 +4054,11 @@ VisualsTab:AddToggle("No Fog", SyncSavedToggle("No Fog", "noFog", false), functi
     if not v and not DIST_API.state.fullbright and DIST_API.restoreLighting then pcall(DIST_API.restoreLighting) end
 end)
 local initFov = SyncSavedSlider("Camera FOV", "fovValue", DIST_API.state.fovValue or 70)
+if LoadVal("slider:Camera FOV", nil) ~= nil then
+    DIST_API.state.fovChanged = true
+end
 VisualsTab:AddSlider("Camera FOV", 70, 120, initFov, function(v)
+    DIST_API.state.fovChanged = true
     DIST_API.state.fovValue = v
     if workspace.CurrentCamera then
         workspace.CurrentCamera.FieldOfView = v
@@ -4188,7 +4232,8 @@ local HubI18nEnToPt = {
     ["WORLD ESP"] = "ESP DO MAPA",
     ["Helpers"] = "Auxílios",
     ["PLAYER HELPERS"] = "AUXÍLIOS DO JOGADOR",
-    ["VISUALS"] = "VISUAIS",
+    ["Map"] = "Mapa",
+    ["MAP"] = "MAPA",
     ["ESP Master"] = "Ativar ESP Geral",
     ["Killer Aura"] = "Aura do Killer",
     ["Survivor Aura"] = "Aura dos Sobreviventes",
@@ -4199,7 +4244,6 @@ local HubI18nEnToPt = {
     ["Pallet Aura"] = "Aura dos Pallets",
     ["Exit Aura"] = "Aura das Saídas",
     ["Hook Aura"] = "Aura dos Ganchos",
-    ["Zombie ESP"] = "ESP de Zumbis",
     ["Auto Skill Check"] = "Auto Skill Check",
     ["Insta Vault"] = "Pulo Instantâneo",
     ["Pistol Aimbot"] = "Aimbot de Pistola",
@@ -4641,4 +4685,4 @@ if SavedState.lang == "PT" then
     ApplyHubLanguage("PT")
 end
 
-NoxenHub:Notify("Noxen Hub", "Interface loaded successfully!", 3)
+NoxenHub:Notify("Noxen", "Interface loaded successfully!", 3)
