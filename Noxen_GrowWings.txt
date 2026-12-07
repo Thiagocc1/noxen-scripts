@@ -1,0 +1,4608 @@
+
+local GW_STATE, GW_UNLOAD
+do
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    if getgenv and getgenv()._NoxenGWUnload then
+        pcall(getgenv()._NoxenGWUnload)
+    end
+    local Players = game:GetService("Players")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local VirtualUser = game:GetService("VirtualUser")
+    local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
+    local GW = ReplicatedStorage:WaitForChild("GrowWings", 30)
+    local Store = GW and GW:FindFirstChild("Client") and GW.Client:FindFirstChild("Store") and require(GW.Client.Store)
+    local Config = GW and GW:FindFirstChild("Shared") and GW.Shared:FindFirstChild("Config") and require(GW.Shared.Config)
+    local Flight = GW and GW:FindFirstChild("Client") and GW.Client:FindFirstChild("Flight") and require(GW.Client.Flight)
+    local Feathers = GW and GW:FindFirstChild("Client") and GW.Client:FindFirstChild("Feathers") and require(GW.Client.Feathers)
+    local SkyCurrents = GW and GW:FindFirstChild("Client") and GW.Client:FindFirstChild("SkyCurrents") and require(GW.Client.SkyCurrents)
+    local Reveal = GW and GW:FindFirstChild("Client") and GW.Client:FindFirstChild("Reveal") and require(GW.Client.Reveal)
+    local PrizeRoll = GW and GW:FindFirstChild("Client") and GW.Client:FindFirstChild("PrizeRoll") and require(GW.Client.PrizeRoll)
+    local origRevealPlay = Reveal and (rawget(Reveal, "_NoxenOrigPlay") or Reveal.Play)
+    if Reveal and origRevealPlay then
+        rawset(Reveal, "_NoxenOrigPlay", origRevealPlay)
+    end
+    local origPrizeAdd = PrizeRoll and (rawget(PrizeRoll, "_NoxenOrigAdd") or PrizeRoll.Add)
+    if PrizeRoll and origPrizeAdd then
+        rawset(PrizeRoll, "_NoxenOrigAdd", origPrizeAdd)
+    end
+
+    local state = {
+        destroyed = false,
+        autoCatch = false,
+        autoReturn = false,
+        autoSkipReveal = false,
+        targetPriority = "Nearest",
+        rarities = {},
+        skyBands = {},
+        speciesWhitelist = {},
+        speciesBlacklist = {},
+        mutationFilter = {},
+        autoTrainCurrent = false,
+        trainNoBird = false,
+        trainLowStamina = false,
+        recoverBelowStamina = 25,
+        alternateCycle = false,
+        catchDuration = 30,
+        trainDuration = 30,
+        autoAbility = false,
+        autoFeathers = false,
+        autoUnlockIslands = false,
+        autoEquipWings = false,
+        autoFillPen = false,
+        autoSell = false,
+        sellRarities = {},
+        sellSpecies = {},
+        keepMutated = true,
+        keepLarge = true,
+        keepCopiesEnabled = false,
+        keepCopies = 1,
+        autoUpgTraining = false,
+        autoUpgTrampoline = false,
+        autoUpgPens = false,
+        autoGrow = false,
+        autoAscend = false,
+        autoClaimGifts = false,
+        autoClaimDaily = false,
+        autoClaimFreePet = false,
+        autoClaimIndex = false,
+        antiAfk = false,
+    }
+
+    local rarityRank = {}
+    if Config and type(Config.RarityOrder) == "table" then
+        for i, r in ipairs(Config.RarityOrder) do rarityRank[r] = i end
+    end
+
+    local function getRoot()
+        local ch = LocalPlayer.Character
+        return ch and ch:FindFirstChild("HumanoidRootPart")
+    end
+
+    local function getModelPos(m)
+        if not m then return nil end
+        if m:IsA("BasePart") then return m.Position end
+        if m:IsA("Model") then
+            if m.PrimaryPart then return m.PrimaryPart.Position end
+            local ok, cf = pcall(function() return m:GetPivot() end)
+            if ok and cf then return cf.Position end
+        end
+        return nil
+    end
+
+    local function matchesCatchFilters(model)
+        local species = model:GetAttribute("Species")
+        if not species then return false end
+        if next(state.speciesWhitelist) ~= nil and not state.speciesWhitelist[species] then
+            return false
+        end
+        if state.speciesBlacklist[species] then
+            return false
+        end
+        local spInfo = Config and Config.Species and Config.Species[species]
+        local rar = spInfo and spInfo.Rarity or "Common"
+        if next(state.rarities) ~= nil and not state.rarities[rar] then
+            return false
+        end
+        if next(state.skyBands) ~= nil and Config and Config.World then
+            local pos = getModelPos(model)
+            if pos then
+                local zName = nil
+                local gb = Config.World.GrassBand
+                if gb and pos.Y <= (gb.MaxY or 15) then
+                    zName = gb.Name
+                elseif Config.ZoneAt and type(Config.World.Bands) == "table" then
+                    local okZ, zi = pcall(Config.ZoneAt, pos.Y)
+                    if okZ and type(zi) == "number" and Config.World.Bands[zi] then
+                        zName = Config.World.Bands[zi].Name
+                    elseif okZ and type(zi) == "table" and zi.Name then
+                        zName = zi.Name
+                    end
+                end
+                if not zName or not state.skyBands[zName] then
+                    return false
+                end
+            end
+        end
+        local mut = model:GetAttribute("Mutation") or "None"
+        if type(state.mutationFilter) == "table" and next(state.mutationFilter) ~= nil then
+            local matchedMut = false
+            if mut and mut ~= "None" and mut ~= "" then
+                if state.mutationFilter[mut] then
+                    matchedMut = true
+                elseif Config and Config.MutationParts then
+                    local okP, parts = pcall(Config.MutationParts, mut)
+                    if okP and type(parts) == "table" then
+                        for _, mp in ipairs(parts) do
+                            if state.mutationFilter[mp] then matchedMut = true break end
+                        end
+                    end
+                end
+            end
+            if not matchedMut then return false end
+        end
+        return true, rar, tonumber(model:GetAttribute("Size")) or 1
+    end
+
+    local function findBestWildBird(rootPos)
+        local folder = workspace:FindFirstChild("GWClientPets")
+        if not folder then return nil end
+        local bestModel, bestId, bestScore = nil, nil, -1e18
+        for _, m in ipairs(folder:GetChildren()) do
+            if m:IsA("Model") and string.sub(m.Name, 1, 1) == "w" then
+                local fa = tonumber(m:GetAttribute("FadeAlpha"))
+                if fa and fa < 0.8 then continue end
+                local ok, rar, sz = matchesCatchFilters(m)
+                if ok then
+                    local pos = getModelPos(m)
+                    if pos then
+                        local dist = (pos - rootPos).Magnitude
+                        local sp = m:GetAttribute("Species")
+                        local mt = m:GetAttribute("Mutation") or "None"
+                        local okInc, incVal = pcall(function() return Config and Config.PetIncome and Config.PetIncome(sp, sz, mt) end)
+                        local inc = (okInc and tonumber(incVal)) or 0
+                        local score
+                        if state.targetPriority == "Rarest" or state.targetPriority == "Highest Rarity" then
+                            score = (rarityRank[rar] or 1) * 1e9 + inc * 0.01 - dist
+                        elseif state.targetPriority == "Highest Income" then
+                            score = inc * 1000 - dist
+                        elseif state.targetPriority == "Largest" or state.targetPriority == "Largest Size" then
+                            score = sz * 1e6 - dist
+                        elseif state.targetPriority == "Missing Index" then
+                            local disc = Store and Store.Snapshot and Store.Snapshot.Discovered
+                            local isMissing = (type(disc) == "table") and (not disc[sp])
+                            score = (isMissing and 1e12 or 0) + (rarityRank[rar] or 1) * 1e6 - dist
+                        else
+                            score = -dist
+                        end
+                        if score > bestScore then
+                            bestScore = score
+                            bestModel = m
+                            bestId = m.Name
+                        end
+                    end
+                end
+            end
+        end
+        return bestModel, bestId
+    end
+
+    local conns = {}
+    if Reveal and origRevealPlay then
+        Reveal.Play = function(...)
+            if not state.destroyed and state.autoSkipReveal then
+                return
+            end
+            return origRevealPlay(...)
+        end
+    end
+    if PrizeRoll and origPrizeAdd then
+        PrizeRoll.Add = function(...)
+            if not state.destroyed and state.autoSkipReveal then
+                return
+            end
+            return origPrizeAdd(...)
+        end
+    end
+    table.insert(conns, LocalPlayer.Idled:Connect(function()
+        if state.destroyed or not state.antiAfk then return end
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end))
+
+    local function getBasePos()
+        local hz = workspace:FindFirstChild("GWHomeZone")
+        if hz then
+            local pr = hz:FindFirstChild("PenRing")
+            if pr then
+                local p = getModelPos(pr)
+                if p then return p end
+            end
+        end
+        return Feathers and Feathers.NestPosition and Feathers.NestPosition()
+    end
+
+    local function sendHomeNow()
+        pcall(function()
+            local root = getRoot()
+            local basePos = getBasePos()
+            if root and typeof(basePos) == "Vector3" then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.CFrame = CFrame.new(basePos + Vector3.new(0, 3, 0))
+            end
+        end)
+    end
+
+    local function sendHomeAndWait()
+        sendHomeNow()
+        local t0 = os.clock()
+        while not state.destroyed and (os.clock() - t0 < 2.5) do
+            task.wait(0.1)
+            local c = tonumber(LocalPlayer:GetAttribute("CarryCount")) or 0
+            if c <= 0 then
+                task.wait(0.12)
+                break
+            end
+            local r = getRoot()
+            local bp = getBasePos()
+            if r and typeof(bp) == "Vector3" then
+                r.AssemblyLinearVelocity = Vector3.zero
+                r.CFrame = CFrame.new(bp + Vector3.new(0, 3, 0))
+            end
+        end
+    end
+
+    local isTrainingCurrent = false
+
+    local function inCurrentNow()
+        if LocalPlayer:GetAttribute("FlightState") == "Current" then return true end
+        if Flight and Flight.Mode then
+            local ok, m = pcall(Flight.Mode)
+            if ok and m == "Current" then return true end
+        end
+        return false
+    end
+
+    local function stopTrainCurrent()
+        if not isTrainingCurrent and not inCurrentNow() then return end
+        isTrainingCurrent = false
+        pcall(function()
+            if inCurrentNow() and Flight and Flight.ToggleCurrent then
+                Flight.ToggleCurrent()
+            elseif Store then
+                Store.Remote("Current"):FireServer(false)
+                Store.Remote("Pose"):FireServer("Ground")
+            end
+        end)
+    end
+
+    local function trainInNearestCurrent(root)
+        if inCurrentNow() then
+            isTrainingCurrent = true
+            return
+        end
+        local w = Config and Config.World
+        local cur = w and w.Current
+        local radius = (cur and cur.Radius) or 94
+        local groundY = (w and w.GroundY) or 0
+        local joinBottom = (cur and cur.JoinBottom) or 5.5
+        local joinTop = (cur and cur.JoinTop) or 17
+        local targetY = groundY + (joinBottom + joinTop) * 0.5
+        local ang = math.atan2(root.Position.Z, root.Position.X)
+        local targetPos = Vector3.new(math.cos(ang) * radius, targetY, math.sin(ang) * radius)
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.CFrame = CFrame.new(targetPos)
+        end)
+        task.wait(0.08)
+        if not state.destroyed and not inCurrentNow() and Flight and Flight.ToggleCurrent then
+            pcall(Flight.ToggleCurrent)
+        end
+        isTrainingCurrent = true
+    end
+
+    local visitedIslands = {}
+    local cycleStart = os.clock()
+    task.spawn(function()
+        while not state.destroyed do
+            task.wait(0.15)
+            local root = getRoot()
+            if root and Store then
+                local stam = tonumber(LocalPlayer:GetAttribute("Stamina")) or 100
+                local maxStam = math.max(1, tonumber(LocalPlayer:GetAttribute("MaxStamina")) or 100)
+                local stamPct = (stam / maxStam) * 100
+
+                local doCatch = state.autoCatch
+                local doTrain = state.autoTrainCurrent
+
+                if state.alternateCycle then
+                    local cDur = math.max(5, tonumber(state.catchDuration) or 30)
+                    local tDur = math.max(5, tonumber(state.trainDuration) or 30)
+                    local elapsed = (os.clock() - cycleStart) % (cDur + tDur)
+                    if elapsed < cDur then
+                        doCatch = true
+                        doTrain = false
+                    else
+                        doCatch = false
+                        doTrain = true
+                    end
+                end
+
+                if state.autoUnlockIslands then
+                    stopTrainCurrent()
+                    local gww = workspace:FindFirstChild("GrowWingsWorld")
+                    local islFolder = gww and gww:FindFirstChild("Islands")
+                    if islFolder then
+                        local list = {}
+                        for _, m in ipairs(islFolder:GetChildren()) do
+                            local okB, cf, sz = pcall(function()
+                                if m:IsA("Model") then return m:GetBoundingBox() end
+                                if m:IsA("BasePart") then return m.CFrame, m.Size end
+                                return nil, nil
+                            end)
+                            if okB and cf and sz then
+                                local topPos = cf.Position + Vector3.new(0, sz.Y * 0.5 + 4, 0)
+                                table.insert(list, { name = m.Name, pos = topPos })
+                            end
+                        end
+                        table.sort(list, function(a, b) return a.pos.Y < b.pos.Y end)
+                        local bestY = tonumber(LocalPlayer:GetAttribute("BestY")) or 0
+                        local target = nil
+                        for _, item in ipairs(list) do
+                            if not visitedIslands[item.name] and item.pos.Y > bestY + 5 then
+                                target = item
+                                break
+                            end
+                        end
+                        if target then
+                            visitedIslands[target.name] = true
+                            pcall(function()
+                                root.AssemblyLinearVelocity = Vector3.zero
+                                root.CFrame = CFrame.new(target.pos)
+                            end)
+                            task.wait(0.35)
+                        else
+                            table.clear(visitedIslands)
+                            state.autoUnlockIslands = false
+                            sendHomeNow()
+                        end
+                    else
+                        state.autoUnlockIslands = false
+                    end
+                elseif state.trainLowStamina and stamPct <= (tonumber(state.recoverBelowStamina) or 25) then
+                    stopTrainCurrent()
+                    sendHomeNow()
+                    task.wait(0.4)
+                elseif doCatch then
+                    local carryCount = tonumber(LocalPlayer:GetAttribute("CarryCount")) or 0
+                    if state.autoReturn and carryCount >= 1 then
+                        stopTrainCurrent()
+                        sendHomeAndWait()
+                    else
+                        local bird, bid = findBestWildBird(root.Position)
+                        if bird and bid then
+                            stopTrainCurrent()
+                            local bpos = getModelPos(bird)
+                            if bpos then
+                                pcall(function()
+                                    root.AssemblyLinearVelocity = Vector3.zero
+                                    root.CFrame = CFrame.new(bpos)
+                                    Store.Remote("Catch"):FireServer(bid)
+                                end)
+                                task.wait(0.28)
+                                if not state.destroyed and (state.autoCatch or state.alternateCycle) then
+                                    local c1 = tonumber(LocalPlayer:GetAttribute("CarryCount")) or 0
+                                    if c1 < 1 and bird.Parent then
+                                        local bpos2 = getModelPos(bird) or bpos
+                                        pcall(function()
+                                            root.AssemblyLinearVelocity = Vector3.zero
+                                            root.CFrame = CFrame.new(bpos2)
+                                            Store.Remote("Catch"):FireServer(bid)
+                                        end)
+                                        task.wait(0.15)
+                                    end
+                                    if state.autoReturn and (tonumber(LocalPlayer:GetAttribute("CarryCount")) or 0) >= 1 then
+                                        sendHomeAndWait()
+                                    end
+                                end
+                            end
+                        elseif state.trainNoBird then
+                            trainInNearestCurrent(root)
+                        else
+                            stopTrainCurrent()
+                        end
+                    end
+                elseif doTrain then
+                    trainInNearestCurrent(root)
+                else
+                    stopTrainCurrent()
+                end
+
+                if state.autoAbility and Flight and Flight.UseAbility then
+                    local readyAt = tonumber(LocalPlayer:GetAttribute("AbilityReadyAt")) or 0
+                    if os.clock() >= readyAt then
+                        pcall(Flight.UseAbility)
+                    end
+                end
+
+                if state.autoFeathers and not state.autoCatch then
+                    local ff = workspace:FindFirstChild("GWFeathers")
+                    local group = ff and (ff:FindFirstChild("OutlinedGroup") or ff)
+                    if group then
+                        for _, f in ipairs(group:GetChildren()) do
+                            if state.destroyed or not state.autoFeathers or state.autoCatch then break end
+                            if f.Name ~= "GWNestKit" and f.Name ~= "GWFeatherBeacon" then
+                                local pos = getModelPos(f)
+                                if pos then
+                                    pcall(function()
+                                        root.AssemblyLinearVelocity = Vector3.zero
+                                        root.CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0))
+                                    end)
+                                    task.wait(0.05)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    task.spawn(function()
+        while not state.destroyed do
+            task.wait(1.0)
+            if Store and Store.Snapshot then
+                if state.autoEquipWings and type(Store.Snapshot.Pets) == "table" and Config and Config.WingScore then
+                    local bestId, bestScore = nil, -1
+                    for _, pet in ipairs(Store.Snapshot.Pets) do
+                        if type(pet) == "table" and pet.Id and pet.S then
+                            local ok, sc = pcall(Config.WingScore, pet.S, pet.Z or 1, pet.M or "None")
+                            if ok and tonumber(sc) and tonumber(sc) > bestScore then
+                                bestScore = tonumber(sc)
+                                bestId = pet.Id
+                            end
+                        end
+                    end
+                    if bestId and bestId ~= Store.Snapshot.Equipped then
+                        pcall(function() Store.Remote("PetAction"):InvokeServer("Equip", bestId) end)
+                    end
+                end
+
+                if state.autoFillPen then
+                    pcall(function() Store.Remote("PetAction"):InvokeServer("PenBest") end)
+                end
+
+                if state.autoSell and type(Store.Snapshot.Pets) == "table" and (next(state.sellRarities) ~= nil or next(state.sellSpecies) ~= nil) then
+                    local inPen = {}
+                    if type(Store.Snapshot.Pen) == "table" then
+                        for _, pid in pairs(Store.Snapshot.Pen) do
+                            if type(pid) == "string" then inPen[pid] = true
+                            elseif type(pid) == "table" and pid.Id then inPen[pid.Id] = true end
+                        end
+                    end
+                    local bySpecies = {}
+                    for _, pet in ipairs(Store.Snapshot.Pets) do
+                        if type(pet) == "table" and pet.Id and pet.S then
+                            bySpecies[pet.S] = bySpecies[pet.S] or {}
+                            table.insert(bySpecies[pet.S], pet)
+                        end
+                    end
+                    local toSell = {}
+                    for sp, list in pairs(bySpecies) do
+                        local spInfo = Config and Config.Species and Config.Species[sp]
+                        local rar = spInfo and spInfo.Rarity or "Common"
+                        if state.sellRarities[rar] or state.sellSpecies[sp] then
+                            table.sort(list, function(a, b) return (a.Z or 0) > (b.Z or 0) end)
+                            for idx, pet in ipairs(list) do
+                                local isProtected = (pet.Id == Store.Snapshot.Equipped) or inPen[pet.Id]
+                                    or (state.keepCopiesEnabled and idx <= (state.keepCopies or 1))
+                                    or (state.keepMutated and pet.M and pet.M ~= "None" and pet.M ~= "")
+                                    or (state.keepLarge and (tonumber(pet.Z) or 0) >= 1.5)
+                                if not isProtected then
+                                    table.insert(toSell, pet.Id)
+                                end
+                            end
+                        end
+                    end
+                    if #toSell > 0 then
+                        if LocalPlayer:GetAttribute("FlightState") ~= "Grounded" then
+                            stopTrainCurrent()
+                            sendHomeNow()
+                            local t0 = os.clock()
+                            while not state.destroyed and LocalPlayer:GetAttribute("FlightState") ~= "Grounded" and (os.clock() - t0 < 1.2) do
+                                task.wait(0.08)
+                            end
+                        end
+                        pcall(function() Store.Remote("PetAction"):InvokeServer("SellMany", toSell) end)
+                    end
+                end
+
+                state.upgMsg = state.upgMsg or {}
+                local function tryUpgrade(key, enabled)
+                    if not enabled then
+                        state.upgMsg[key] = nil
+                        return
+                    end
+                    local ok, res, reason = pcall(function() return Store.Remote("Upgrade"):InvokeServer(key) end)
+                    if ok and res == true then
+                        state.upgMsg[key] = "OK"
+                    elseif ok and type(reason) == "string" and reason ~= "" then
+                        state.upgMsg[key] = reason
+                    end
+                end
+                tryUpgrade("Training", state.autoUpgTraining)
+                tryUpgrade("Trampoline", state.autoUpgTrampoline)
+                tryUpgrade("Pens", state.autoUpgPens)
+                if state.autoGrow and Config and Config.Stage then
+                    local stg = tonumber(LocalPlayer:GetAttribute("Stage")) or 1
+                    if type(Config.Stages) == "table" and stg < #Config.Stages then
+                        local okS, nextStg = pcall(Config.Stage, stg + 1)
+                        local cost = okS and type(nextStg) == "table" and tonumber(nextStg.Cost)
+                        if cost and (tonumber(LocalPlayer:GetAttribute("Feathers")) or 0) >= cost and (LocalPlayer:GetAttribute("CarryingPetId") or "") == "" then
+                            local root = getRoot()
+                            local nestPos = Feathers and Feathers.NestPosition and Feathers.NestPosition()
+                            if root and typeof(nestPos) == "Vector3" then
+                                pcall(function()
+                                    root.AssemblyLinearVelocity = Vector3.zero
+                                    root.CFrame = CFrame.new(nestPos + Vector3.new(0, 3, 0))
+                                end)
+                                task.wait(0.15)
+                            end
+                            pcall(function() Store.Remote("Molt"):FireServer() end)
+                        end
+                    end
+                end
+                if state.autoAscend then
+                    if LocalPlayer:GetAttribute("AscUnlocked") == true then
+                        pcall(function() Store.Remote("Ascend"):InvokeServer("Ascend") end)
+                    else
+                        pcall(function() Store.Remote("Ascend"):InvokeServer("Unlock") end)
+                    end
+                end
+
+                if state.autoClaimDaily then pcall(function() Store.Remote("ClaimDaily"):InvokeServer() end) end
+                if state.autoClaimFreePet then pcall(function() Store.Remote("FreePet"):InvokeServer() end) end
+                if state.autoClaimGifts then
+                    for i = 1, 12 do
+                        pcall(function() Store.Remote("ClaimGift"):InvokeServer(i) end)
+                    end
+                end
+                if state.autoClaimIndex and type(Store.Snapshot.IndexRewards) == "table" then
+                    for k, _ in pairs(Store.Snapshot.IndexRewards) do
+                        pcall(function() Store.Remote("IndexClaim"):InvokeServer(k) end)
+                    end
+                end
+            end
+        end
+    end)
+
+    local function unload()
+        state.destroyed = true
+        stopTrainCurrent()
+        if Reveal and origRevealPlay then
+            pcall(function() Reveal.Play = origRevealPlay end)
+        end
+        if PrizeRoll and origPrizeAdd then
+            pcall(function() PrizeRoll.Add = origPrizeAdd end)
+        end
+        for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+        table.clear(conns)
+    end
+    if getgenv then getgenv()._NoxenGWUnload = unload end
+    GW_STATE = state
+    GW_UNLOAD = unload
+    local Util = GW and GW:FindFirstChild("Shared") and GW.Shared:FindFirstChild("Util") and require(GW.Shared.Util)
+    GW_GET_PROG_STATUS = function(isPt)
+        local res = {}
+        local money = tonumber(LocalPlayer:GetAttribute("Money")) or 0
+        local bestY = tonumber(LocalPlayer:GetAttribute("BestY")) or 0
+        local attrMap = { Training = "TrainingLevel", Trampoline = "TrampolineLevel", Pens = "PenLevel" }
+        for _, key in ipairs({ "Training", "Trampoline", "Pens" }) do
+            local lvl = tonumber(LocalPlayer:GetAttribute(attrMap[key])) or 0
+            local okC, cost = pcall(function() return Util and Util.UpgradeCost and Util.UpgradeCost(key, lvl) end)
+            if not okC or not cost then
+                res[key] = { text = isPt and "Nível máximo" or "Max level", ok = true }
+            else
+                local okL, locked = pcall(function() return Config and Config.UpgradeLockZone and Config.UpgradeLockZone(key, lvl, bestY) end)
+                local fmt = (Util and Util.FormatNumber and Util.FormatNumber(cost)) or tostring(cost)
+                if okL and locked then
+                    res[key] = { text = isPt and "Bloqueado: alcance uma ilha mais alta" or "Locked: reach a higher island", ok = false }
+                elseif money < cost then
+                    res[key] = { text = (isPt and "Sem dinheiro suficiente ($" or "Not enough cash ($") .. fmt .. ")", ok = false }
+                else
+                    res[key] = { text = (isPt and "Disponível ($" or "Available ($") .. fmt .. ")", ok = true }
+                end
+            end
+        end
+        local stg = tonumber(LocalPlayer:GetAttribute("Stage")) or 1
+        local feathers = tonumber(LocalPlayer:GetAttribute("Feathers")) or 0
+        if Config and type(Config.Stages) == "table" and stg >= #Config.Stages then
+            res.Grow = { text = isPt and "Estágio máximo" or "Max stage", ok = true }
+        elseif Config and Config.Stage then
+            local okS, ns = pcall(Config.Stage, stg + 1)
+            local cost = okS and type(ns) == "table" and tonumber(ns.Cost)
+            if cost then
+                if feathers < cost then
+                    res.Grow = { text = (isPt and "Sem penas suficientes (" or "Not enough feathers (") .. math.floor(feathers) .. "/" .. math.floor(cost) .. ")", ok = false }
+                else
+                    res.Grow = { text = (isPt and "Pronto para crescer (" or "Ready to grow (") .. math.floor(cost) .. (isPt and " penas)" or " feathers)"), ok = true }
+                end
+            end
+        end
+        return res
+    end
+    GW_GET_LISTS = function()
+        local bands, species, muts = {}, {}, {}
+        if Config then
+            if type(Config.SpeciesOrder) == "table" then
+                for _, s in ipairs(Config.SpeciesOrder) do
+                    if not (Config.IsBanked and Config.IsBanked(s)) then
+                        table.insert(species, s)
+                    end
+                end
+            end
+            if type(Config.World) == "table" then
+                if type(Config.World.GrassBand) == "table" and Config.World.GrassBand.Name then
+                    table.insert(bands, Config.World.GrassBand.Name)
+                end
+                if type(Config.World.Bands) == "table" then
+                    for _, z in ipairs(Config.World.Bands) do
+                        if type(z) == "table" and z.Name then table.insert(bands, z.Name) end
+                    end
+                end
+            end
+            if type(Config.Mutations) == "table" then
+                for k, v in pairs(Config.Mutations) do
+                    local mName = (type(v) == "table" and v.Name) or (type(k) == "string" and k) or nil
+                    if type(mName) == "string" and mName ~= "None" and mName ~= "" then
+                        table.insert(muts, mName)
+                    end
+                end
+                table.sort(muts)
+            end
+        end
+        if #bands == 0 then
+            bands = { "Meadow Grass", "Meadow Air", "Low Breeze", "Puff Layer", "Cloud Sea", "Thunderhead", "Stratosphere", "Mesosphere", "Thermosphere", "Exosphere", "Starlight", "Nebula", "Void", "Celestial" }
+        end
+        if #muts == 0 then
+            muts = { "Aurora", "Candy", "CandyCane", "Celestial", "Exalted", "Frost", "Golden", "Rainbow", "Storm" }
+        end
+        return bands, species, muts
+    end
+    GW_SEND_HOME = sendHomeNow
+end
+
+
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local LocalPlayer = Players.LocalPlayer
+local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
+
+local OLD = GuiParent:FindFirstChild("NoxenHubUI")
+if OLD then OLD:Destroy() end
+
+local Theme = {
+    Bg = Color3.fromRGB(10, 11, 16),
+    Sidebar = Color3.fromRGB(13, 15, 22),
+    Surface = Color3.fromRGB(22, 25, 36),
+    SurfaceHover = Color3.fromRGB(30, 34, 48),
+    OptionBg = Color3.fromRGB(16, 18, 28),
+    OptionActive = Color3.fromRGB(28, 33, 48),
+    Stroke = Color3.fromRGB(64, 68, 88),
+    Text = Color3.fromRGB(246, 246, 250),
+    SubText = Color3.fromRGB(162, 166, 184),
+    Accent = Color3.fromRGB(255, 255, 255),
+    Emerald = Color3.fromRGB(255, 255, 255)
+}
+
+local Icons = {
+    Home = "rbxassetid://10723407389",
+    Sword = "rbxassetid://10734975486",
+    Eye = "rbxassetid://10723346959",
+    User = "rbxassetid://10747373176",
+    Settings = "rbxassetid://10734950309",
+    Close = "rbxassetid://10747384394",
+    Minus = "rbxassetid://10734896206",
+    ChevronDown = "rbxassetid://10709790948",
+    Sparkles = "rbxassetid://10734964441",
+    Gift = "rbxassetid://10723396402",
+    Bird = "rbxassetid://10723354671"
+}
+
+local Connections = {}
+local function Track(conn)
+    table.insert(Connections, conn)
+    return conn
+end
+
+local HttpService = game:GetService("HttpService")
+local StatsService = game:GetService("Stats")
+local SAVE_FILE = "noxen_growwings_v1.json"
+local SavedState = {}
+pcall(function()
+    local rf = readfile or (syn and syn.readfile)
+    local isf = isfile or (syn and syn.isfile)
+    if rf and (not isf or isf(SAVE_FILE)) then
+        local raw = rf(SAVE_FILE)
+        if raw and #raw > 1 then
+            local dec = HttpService:JSONDecode(raw)
+            if type(dec) == "table" then SavedState = dec end
+        end
+    end
+end)
+
+local function SaveConfig()
+    pcall(function()
+        local wf = writefile or (syn and syn.writefile)
+        if wf then
+            wf(SAVE_FILE, HttpService:JSONEncode(SavedState))
+        end
+    end)
+end
+
+local function SaveVal(key, val)
+    SavedState[key] = val
+    SaveConfig()
+end
+
+local function LoadVal(key, fallback)
+    if SavedState[key] ~= nil then return SavedState[key] end
+    return fallback
+end
+
+local RealNoxenLogo = nil
+pcall(function()
+    local wf = writefile or (syn and syn.writefile)
+    local gca = getcustomasset or getsynasset or (syn and syn.getcustomasset)
+    local req = (syn and syn.request) or http_request or request or (fluxus and fluxus.request)
+    if wf and gca and req then
+        local r = req({ Url = "https://noxenauth.cloud/assets/logo.png", Method = "GET" })
+        if r and r.Body and #r.Body > 100 then
+            wf("noxen_site_logo.png", r.Body)
+            RealNoxenLogo = gca("noxen_site_logo.png")
+        end
+    end
+end)
+
+local function MakeDraggable(handle, target)
+    local dragging, dragStart, startPos
+    handle.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = inp.Position
+            startPos = target.Position
+        end
+    end)
+    Track(UserInputService.InputChanged:Connect(function(inp)
+        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local delta = inp.Position - dragStart
+            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end))
+    Track(UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NoxenHubUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.AutoLocalize = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = GuiParent
+
+local SoundService = game:GetService("SoundService")
+local function PlayBubbleClick()
+    pcall(function()
+        local s = Instance.new("Sound")
+        s.SoundId = "rbxassetid://6895079853"
+        s.Volume = 0.35
+        s.PlaybackSpeed = 1.05
+        s.Parent = SoundService
+        s:Play()
+        s.Ended:Connect(function()
+            if s and s.Parent then s:Destroy() end
+        end)
+        task.delay(1.5, function()
+            if s and s.Parent then s:Destroy() end
+        end)
+    end)
+end
+
+local function HookBubbleSound(obj)
+    if obj:IsA("GuiButton") and not obj:GetAttribute("NoxenBubbleHooked") then
+        obj:SetAttribute("NoxenBubbleHooked", true)
+        obj.MouseButton1Click:Connect(PlayBubbleClick)
+    end
+end
+Track(ScreenGui.DescendantAdded:Connect(HookBubbleSound))
+
+local Main = Instance.new("CanvasGroup")
+Main.Name = "Main"
+Main.Size = UDim2.new(0, 620, 0, 400)
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+Main.BackgroundColor3 = Theme.Bg
+Main.BackgroundTransparency = 0.04
+Main.GroupTransparency = 1
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Parent = ScreenGui
+
+local MainScale = Instance.new("UIScale")
+MainScale.Scale = 0.92
+MainScale.Parent = Main
+
+local function GetResponsiveScale()
+    local cam = workspace.CurrentCamera
+    local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+    local sx = (vp.X - 24) / math.max(1, Main.Size.X.Offset)
+    local sy = (vp.Y - 24) / math.max(1, Main.Size.Y.Offset)
+    return math.clamp(math.min(1, sx, sy), 0.52, 1)
+end
+
+local isAnimating = false
+
+local function ApplyResponsiveScale()
+    local sc = GetResponsiveScale()
+    if Main.Visible and not isAnimating then
+        MainScale.Scale = sc
+    end
+end
+
+local function BindViewportResponsive()
+    local cam = workspace.CurrentCamera
+    if cam then
+        Track(cam:GetPropertyChangedSignal("ViewportSize"):Connect(ApplyResponsiveScale))
+    end
+end
+BindViewportResponsive()
+Track(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(BindViewportResponsive))
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 18)
+MainCorner.Parent = Main
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+MainStroke.Color = Color3.fromRGB(72, 76, 98)
+MainStroke.Thickness = 1.2
+MainStroke.Transparency = 0.15
+MainStroke.Parent = Main
+
+local ParticleLayer = Instance.new("Frame")
+ParticleLayer.Size = UDim2.new(1, 0, 1, 0)
+ParticleLayer.BackgroundTransparency = 1
+ParticleLayer.ZIndex = 1
+ParticleLayer.Parent = Main
+
+local particles = {}
+for i = 1, 16 do
+    local dot = Instance.new("Frame")
+    local sz = math.random(2, 3)
+    dot.Size = UDim2.new(0, sz, 0, sz)
+    dot.Position = UDim2.new(math.random(), 0, math.random(), 0)
+    dot.BackgroundColor3 = Color3.fromRGB(220, 226, 255)
+    dot.BackgroundTransparency = math.random(55, 85) / 100
+    dot.BorderSizePixel = 0
+    dot.ZIndex = 1
+    dot.Parent = ParticleLayer
+    local dc = Instance.new("UICorner")
+    dc.CornerRadius = UDim.new(1, 0)
+    dc.Parent = dot
+    table.insert(particles, { obj = dot, speed = math.random(5, 14) / 10000 })
+end
+
+Track(RunService.RenderStepped:Connect(function()
+    if not Main.Visible then return end
+    for _, p in ipairs(particles) do
+        local pos = p.obj.Position
+        local ny = pos.Y.Scale - p.speed
+        if ny < -0.02 then
+            p.obj.Position = UDim2.new(math.random(), 0, 1.02, 0)
+        else
+            p.obj.Position = UDim2.new(pos.X.Scale, 0, ny, 0)
+        end
+    end
+end))
+
+local TopBar = Instance.new("Frame")
+TopBar.Name = "TopBar"
+TopBar.Size = UDim2.new(1, 0, 0, 56)
+TopBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+TopBar.BackgroundTransparency = 0.08
+TopBar.BorderSizePixel = 0
+TopBar.Active = true
+TopBar.ZIndex = 4
+TopBar.Parent = Main
+local TopGrad = Instance.new("UIGradient")
+TopGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 23, 34)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 14, 21))
+})
+TopGrad.Rotation = 90
+TopGrad.Parent = TopBar
+
+MakeDraggable(TopBar, Main)
+
+local TopLine = Instance.new("Frame")
+TopLine.Size = UDim2.new(1, 0, 0, 1)
+TopLine.Position = UDim2.new(0, 0, 1, -1)
+TopLine.BackgroundColor3 = Theme.Stroke
+TopLine.BackgroundTransparency = 0.45
+TopLine.BorderSizePixel = 0
+TopLine.ZIndex = 5
+TopLine.Parent = TopBar
+
+if RealNoxenLogo then
+    local LogoImg = Instance.new("ImageLabel")
+    LogoImg.Size = UDim2.new(0, 32, 0, 32)
+    LogoImg.Position = UDim2.new(0, 16, 0.5, -16)
+    LogoImg.BackgroundTransparency = 1
+    LogoImg.Image = RealNoxenLogo
+    LogoImg.ImageColor3 = Theme.Accent
+    LogoImg.ScaleType = Enum.ScaleType.Fit
+    LogoImg.ZIndex = 6
+    LogoImg.Parent = TopBar
+else
+    local LogoN = Instance.new("TextLabel")
+    LogoN.Size = UDim2.new(0, 32, 0, 32)
+    LogoN.Position = UDim2.new(0, 16, 0.5, -16)
+    LogoN.BackgroundTransparency = 1
+    LogoN.Text = "N"
+    LogoN.Font = Enum.Font.GothamBlack
+    LogoN.TextSize = 24
+    LogoN.TextColor3 = Theme.Accent
+    LogoN.ZIndex = 6
+    LogoN.Parent = TopBar
+end
+
+local TitleLbl = Instance.new("TextLabel")
+TitleLbl.Size = UDim2.new(0, 340, 0, 19)
+TitleLbl.Position = UDim2.new(0, 58, 0, 9)
+TitleLbl.BackgroundTransparency = 1
+TitleLbl.Text = "NOXEN"
+TitleLbl.Font = Enum.Font.GothamBold
+TitleLbl.TextSize = 14.5
+TitleLbl.TextColor3 = Theme.Accent
+TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+TitleLbl.ZIndex = 5
+TitleLbl.Parent = TopBar
+
+local TitleShimmer = Instance.new("UIGradient")
+TitleShimmer.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(145, 150, 168)),
+    ColorSequenceKeypoint.new(0.42, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(0.58, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(145, 150, 168))
+})
+TitleShimmer.Offset = Vector2.new(-1, 0)
+TitleShimmer.Parent = TitleLbl
+
+task.spawn(function()
+    while TitleLbl and TitleLbl.Parent do
+        TitleShimmer.Offset = Vector2.new(-1, 0)
+        local t = TweenService:Create(TitleShimmer, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Offset = Vector2.new(1, 0) })
+        t:Play()
+        t.Completed:Wait()
+        task.wait(0.8)
+    end
+end)
+
+local GameNameLbl = Instance.new("TextLabel")
+GameNameLbl.Size = UDim2.new(0, 340, 0, 15)
+GameNameLbl.Position = UDim2.new(0, 58, 0, 29)
+GameNameLbl.BackgroundTransparency = 1
+GameNameLbl.Text = "Loading game..."
+GameNameLbl.Font = Enum.Font.GothamMedium
+GameNameLbl.TextSize = 11
+GameNameLbl.TextColor3 = Theme.SubText
+GameNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+GameNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+GameNameLbl.ZIndex = 5
+GameNameLbl.Parent = TopBar
+
+task.spawn(function()
+    local gameName = nil
+    pcall(function()
+        local req = (syn and syn.request) or http_request or request or (fluxus and fluxus.request)
+        if req and game.GameId and game.GameId > 0 then
+            local r = req({ Url = "https://games.roblox.com/v1/games?universeIds=" .. tostring(game.GameId), Method = "GET" })
+            if r and r.Body then
+                local hs = game:GetService("HttpService")
+                local dec = hs:JSONDecode(r.Body)
+                if dec and dec.data and dec.data[1] and dec.data[1].name then
+                    gameName = dec.data[1].name
+                end
+            end
+        end
+    end)
+    if not gameName then
+        local ok, info = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
+        if ok and info and info.Name then gameName = info.Name end
+    end
+    GameNameLbl.Text = gameName or "Roblox"
+end)
+
+local function StyleCard(card, stroke)
+    card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    card.BackgroundTransparency = 0.08
+    local cg = Instance.new("UIGradient")
+    cg.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(26, 30, 44)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 18, 28))
+    })
+    cg.Rotation = 90
+    cg.Parent = card
+    if stroke then
+        stroke.Color = Color3.fromRGB(255, 255, 255)
+        stroke.Transparency = 0.84
+        local sg = Instance.new("UIGradient")
+        sg.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(0.5, 0.45),
+            NumberSequenceKeypoint.new(1, 0.72)
+        })
+        sg.Rotation = 90
+        sg.Parent = stroke
+    end
+end
+
+local function MakeTopIconBtn(xOffset, iconId, isDanger)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 30, 0, 30)
+    b.Position = UDim2.new(1, xOffset, 0.5, -15)
+    b.BackgroundColor3 = Theme.Surface
+    b.Text = ""
+    b.AutoButtonColor = false
+    b.ZIndex = 5
+    b.Parent = TopBar
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 8)
+    bc.Parent = b
+    local bs = Instance.new("UIStroke")
+    bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    bs.Color = Theme.Stroke
+    bs.Thickness = 1
+    bs.Transparency = 0.25
+    bs.Parent = b
+    StyleCard(b, bs)
+    local ic = Instance.new("ImageLabel")
+    ic.Size = UDim2.new(0, 15, 0, 15)
+    ic.Position = UDim2.new(0.5, -7, 0.5, -7)
+    ic.BackgroundTransparency = 1
+    ic.Image = iconId
+    ic.ImageColor3 = Theme.SubText
+    ic.ZIndex = 6
+    ic.Parent = b
+    b.MouseEnter:Connect(function()
+        TweenService:Create(bs, TweenInfo.new(0.16), {
+            Color = isDanger and Color3.fromRGB(248, 113, 113) or Theme.Accent,
+            Transparency = 0.2
+        }):Play()
+        TweenService:Create(ic, TweenInfo.new(0.16), {
+            ImageColor3 = isDanger and Color3.fromRGB(248, 113, 113) or Theme.Accent
+        }):Play()
+    end)
+    b.MouseLeave:Connect(function()
+        TweenService:Create(bs, TweenInfo.new(0.16), { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.84 }):Play()
+        TweenService:Create(ic, TweenInfo.new(0.16), { ImageColor3 = Theme.SubText }):Play()
+    end)
+    return b
+end
+
+local CloseBtn = MakeTopIconBtn(-44, Icons.Close, true)
+local MinBtn = MakeTopIconBtn(-80, Icons.Minus, false)
+
+local SearchBox = Instance.new("Frame")
+SearchBox.Name = "SearchBox"
+SearchBox.Size = UDim2.new(0, 176, 0, 30)
+SearchBox.Position = UDim2.new(1, -266, 0.5, -15)
+SearchBox.BackgroundColor3 = Theme.Surface
+SearchBox.ZIndex = 5
+SearchBox.Parent = TopBar
+local SearchC = Instance.new("UICorner")
+SearchC.CornerRadius = UDim.new(0, 8)
+SearchC.Parent = SearchBox
+local SearchS = Instance.new("UIStroke")
+SearchS.Color = Theme.Stroke
+SearchS.Thickness = 1
+SearchS.Transparency = 0.25
+SearchS.Parent = SearchBox
+StyleCard(SearchBox, SearchS)
+
+local SearchIcon = Instance.new("ImageLabel")
+SearchIcon.Size = UDim2.new(0, 13, 0, 13)
+SearchIcon.Position = UDim2.new(0, 10, 0.5, -6)
+SearchIcon.BackgroundTransparency = 1
+SearchIcon.Image = "rbxassetid://10734943674"
+SearchIcon.ImageColor3 = Theme.SubText
+SearchIcon.ZIndex = 6
+SearchIcon.Parent = SearchBox
+
+local SearchInput = Instance.new("TextBox")
+SearchInput.Size = UDim2.new(1, -34, 1, 0)
+SearchInput.Position = UDim2.new(0, 28, 0, 0)
+SearchInput.BackgroundTransparency = 1
+SearchInput.Text = ""
+SearchInput.PlaceholderText = "Search..."
+SearchInput.PlaceholderColor3 = Theme.SubText
+SearchInput.Font = Enum.Font.GothamMedium
+SearchInput.TextSize = 11.5
+SearchInput.TextColor3 = Theme.Text
+SearchInput.TextXAlignment = Enum.TextXAlignment.Left
+SearchInput.ClearTextOnFocus = false
+SearchInput.ZIndex = 6
+SearchInput.Parent = SearchBox
+
+SearchInput.Focused:Connect(function()
+    TweenService:Create(SearchS, TweenInfo.new(0.16), { Color = Theme.Accent, Transparency = 0.45 }):Play()
+    TweenService:Create(SearchIcon, TweenInfo.new(0.16), { ImageColor3 = Theme.Text }):Play()
+end)
+SearchInput.FocusLost:Connect(function()
+    TweenService:Create(SearchS, TweenInfo.new(0.16), { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.84 }):Play()
+    TweenService:Create(SearchIcon, TweenInfo.new(0.16), { ImageColor3 = Theme.SubText }):Play()
+end)
+
+local AccentButtons = {}
+local AccentFills = {}
+local AccentTexts = {}
+local AccentImages = {}
+local ThemeRefreshers = {}
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Name = "Sidebar"
+Sidebar.Size = UDim2.new(0, 168, 1, -56)
+Sidebar.Position = UDim2.new(0, 0, 0, 56)
+Sidebar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+Sidebar.BackgroundTransparency = 0.12
+Sidebar.BorderSizePixel = 0
+Sidebar.ZIndex = 3
+Sidebar.Parent = Main
+local SideGrad = Instance.new("UIGradient")
+SideGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(16, 19, 28)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(10, 11, 17))
+})
+SideGrad.Rotation = 90
+SideGrad.Parent = Sidebar
+
+local SideLine = Instance.new("Frame")
+SideLine.Size = UDim2.new(0, 1, 1, 0)
+SideLine.Position = UDim2.new(1, -1, 0, 0)
+SideLine.BackgroundColor3 = Theme.Stroke
+SideLine.BackgroundTransparency = 0.45
+SideLine.BorderSizePixel = 0
+SideLine.ZIndex = 4
+SideLine.Parent = Sidebar
+
+local TabList = Instance.new("ScrollingFrame")
+TabList.Size = UDim2.new(1, -16, 1, -74)
+TabList.Position = UDim2.new(0, 8, 0, 10)
+TabList.BackgroundTransparency = 1
+TabList.BorderSizePixel = 0
+TabList.ScrollBarThickness = 2
+TabList.CanvasSize = UDim2.new(0, 0, 0, 0)
+TabList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+TabList.ZIndex = 4
+TabList.Parent = Sidebar
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+TabLayout.Padding = UDim.new(0, 5)
+TabLayout.Parent = TabList
+
+local ProfileBox = Instance.new("Frame")
+ProfileBox.Size = UDim2.new(1, 0, 0, 56)
+ProfileBox.Position = UDim2.new(0, 0, 1, -56)
+ProfileBox.BackgroundTransparency = 1
+ProfileBox.ZIndex = 4
+ProfileBox.Parent = Sidebar
+
+local ProfileLine = Instance.new("Frame")
+ProfileLine.Size = UDim2.new(1, 0, 0, 1)
+ProfileLine.Position = UDim2.new(0, 0, 0, 0)
+ProfileLine.BackgroundColor3 = Theme.Stroke
+ProfileLine.BackgroundTransparency = 0.45
+ProfileLine.BorderSizePixel = 0
+ProfileLine.ZIndex = 5
+ProfileLine.Parent = ProfileBox
+
+local AvatarImg = Instance.new("ImageLabel")
+AvatarImg.Size = UDim2.new(0, 32, 0, 32)
+AvatarImg.Position = UDim2.new(0, 12, 0.5, -16)
+AvatarImg.BackgroundColor3 = Theme.Surface
+AvatarImg.ZIndex = 5
+AvatarImg.Parent = ProfileBox
+local AvC = Instance.new("UICorner")
+AvC.CornerRadius = UDim.new(1, 0)
+AvC.Parent = AvatarImg
+local AvS = Instance.new("UIStroke")
+AvS.Color = Theme.Stroke
+AvS.Thickness = 1.2
+AvS.Transparency = 0.2
+AvS.Parent = AvatarImg
+
+task.spawn(function()
+    if LocalPlayer then
+        local ok, img = pcall(function()
+            return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+        end)
+        if ok and img then AvatarImg.Image = img end
+    end
+end)
+
+local UserLbl = Instance.new("TextLabel")
+UserLbl.Size = UDim2.new(1, -56, 0, 16)
+UserLbl.Position = UDim2.new(0, 52, 0, 12)
+UserLbl.BackgroundTransparency = 1
+UserLbl.Text = LocalPlayer and LocalPlayer.DisplayName or "User"
+UserLbl.Font = Enum.Font.GothamBold
+UserLbl.TextSize = 12
+UserLbl.TextColor3 = Theme.Text
+UserLbl.TextXAlignment = Enum.TextXAlignment.Left
+UserLbl.TextTruncate = Enum.TextTruncate.AtEnd
+UserLbl.ZIndex = 5
+UserLbl.Parent = ProfileBox
+
+local HandleLbl = Instance.new("TextLabel")
+HandleLbl.Size = UDim2.new(1, -56, 0, 14)
+HandleLbl.Position = UDim2.new(0, 52, 0, 29)
+HandleLbl.BackgroundTransparency = 1
+HandleLbl.Text = "@" .. (LocalPlayer and LocalPlayer.Name or "player")
+HandleLbl.Font = Enum.Font.GothamMedium
+HandleLbl.TextSize = 10.5
+HandleLbl.TextColor3 = Theme.SubText
+HandleLbl.TextXAlignment = Enum.TextXAlignment.Left
+HandleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+HandleLbl.ZIndex = 5
+HandleLbl.Parent = ProfileBox
+
+local ContentHolder = Instance.new("Frame")
+ContentHolder.Name = "ContentHolder"
+ContentHolder.Size = UDim2.new(1, -168, 1, -56)
+ContentHolder.Position = UDim2.new(0, 168, 0, 56)
+ContentHolder.BackgroundTransparency = 1
+ContentHolder.ZIndex = 3
+ContentHolder.Parent = Main
+
+local ResizeGrip = Instance.new("TextButton")
+ResizeGrip.Name = "ResizeGrip"
+ResizeGrip.Size = UDim2.new(0, 22, 0, 22)
+ResizeGrip.Position = UDim2.new(1, -22, 1, -22)
+ResizeGrip.BackgroundTransparency = 1
+ResizeGrip.Text = ""
+ResizeGrip.AutoButtonColor = false
+ResizeGrip.ZIndex = 20
+ResizeGrip.Parent = Main
+
+local GripArc = Instance.new("Frame")
+GripArc.Size = UDim2.new(0, 18, 0, 18)
+GripArc.Position = UDim2.new(1, -20, 1, -20)
+GripArc.BackgroundTransparency = 1
+GripArc.ClipsDescendants = true
+GripArc.ZIndex = 19
+GripArc.Parent = ResizeGrip
+
+local GripCircle = Instance.new("Frame")
+GripCircle.Size = UDim2.new(0, 32, 0, 32)
+GripCircle.Position = UDim2.new(0, -16, 0, -16)
+GripCircle.BackgroundTransparency = 1
+GripCircle.ZIndex = 19
+GripCircle.Parent = GripArc
+local GripCorner = Instance.new("UICorner")
+GripCorner.CornerRadius = UDim.new(0, 16)
+GripCorner.Parent = GripCircle
+local GripStroke = Instance.new("UIStroke")
+GripStroke.Color = Theme.SubText
+GripStroke.Thickness = 2.5
+GripStroke.Transparency = 0.35
+GripStroke.Parent = GripCircle
+
+ResizeGrip.MouseEnter:Connect(function()
+    TweenService:Create(GripStroke, TweenInfo.new(0.15), { Color = Theme.Accent, Transparency = 0 }):Play()
+end)
+ResizeGrip.MouseLeave:Connect(function()
+    TweenService:Create(GripStroke, TweenInfo.new(0.15), { Color = Theme.SubText, Transparency = 0.35 }):Play()
+end)
+
+do
+    local resizing, rStart, startSize
+    ResizeGrip.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            resizing = true
+            rStart = inp.Position
+            startSize = Main.Size
+        end
+    end)
+    Track(UserInputService.InputChanged:Connect(function(inp)
+        if resizing and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local delta = inp.Position - rStart
+            local nw = math.clamp(startSize.X.Offset + delta.X, 540, 700)
+            local nh = math.clamp(startSize.Y.Offset + delta.Y, 340, 460)
+            Main.Size = UDim2.new(0, nw, 0, nh)
+        end
+    end))
+    Track(UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            resizing = false
+        end
+    end))
+end
+
+local ResizeHandle = Instance.new("TextButton")
+ResizeHandle.Name = "ResizeHandle"
+ResizeHandle.Size = UDim2.fromOffset(28, 28)
+ResizeHandle.Position = UDim2.new(1, -28, 1, -28)
+ResizeHandle.BackgroundTransparency = 1
+ResizeHandle.Text = ""
+ResizeHandle.AutoButtonColor = false
+ResizeHandle.ClipsDescendants = true
+ResizeHandle.ZIndex = 50
+ResizeHandle.Parent = Main
+
+local ResizeArc = Instance.new("Frame")
+ResizeArc.Name = "ResizeArc"
+ResizeArc.Size = UDim2.fromOffset(52, 52)
+ResizeArc.Position = UDim2.fromOffset(-24, -24)
+ResizeArc.BackgroundTransparency = 1
+ResizeArc.ZIndex = 51
+ResizeArc.Parent = ResizeHandle
+local ResizeArcCorner = Instance.new("UICorner")
+ResizeArcCorner.CornerRadius = UDim.new(0, 18)
+ResizeArcCorner.Parent = ResizeArc
+local ResizeArcStroke = Instance.new("UIStroke")
+ResizeArcStroke.Thickness = 3
+ResizeArcStroke.Color = Theme.SubText
+ResizeArcStroke.Transparency = 0.35
+ResizeArcStroke.Parent = ResizeArc
+
+local isResizing = false
+local resizeStartMouse = Vector2.zero
+local resizeStartSize = Vector2.zero
+local resizeStartPos = Main.Position
+
+ResizeHandle.MouseEnter:Connect(function()
+    if not isResizing then
+        TweenService:Create(ResizeArcStroke, TweenInfo.new(0.15), {
+            Color = Theme.Accent,
+            Transparency = 0,
+            Thickness = 3.8
+        }):Play()
+    end
+end)
+ResizeHandle.MouseLeave:Connect(function()
+    if not isResizing then
+        TweenService:Create(ResizeArcStroke, TweenInfo.new(0.15), {
+            Color = Theme.SubText,
+            Transparency = 0.35,
+            Thickness = 3
+        }):Play()
+    end
+end)
+ResizeHandle.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        isResizing = true
+        resizeStartMouse = Vector2.new(inp.Position.X, inp.Position.Y)
+        resizeStartSize = Vector2.new(Main.AbsoluteSize.X, Main.AbsoluteSize.Y)
+        resizeStartPos = Main.Position
+        TweenService:Create(ResizeArcStroke, TweenInfo.new(0.1), {
+            Color = Theme.Emerald,
+            Transparency = 0,
+            Thickness = 4
+        }):Play()
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if isResizing and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local dx = inp.Position.X - resizeStartMouse.X
+        local dy = inp.Position.Y - resizeStartMouse.Y
+        local newW = math.clamp(math.floor(resizeStartSize.X + dx + 0.5), 540, 920)
+        local newH = math.clamp(math.floor(resizeStartSize.Y + dy + 0.5), 340, 620)
+        local appliedDx = newW - resizeStartSize.X
+        local appliedDy = newH - resizeStartSize.Y
+        Main.Size = UDim2.fromOffset(newW, newH)
+        Main.Position = UDim2.new(
+            resizeStartPos.X.Scale, resizeStartPos.X.Offset + math.floor(appliedDx * 0.5),
+            resizeStartPos.Y.Scale, resizeStartPos.Y.Offset + math.floor(appliedDy * 0.5)
+        )
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if isResizing and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+        isResizing = false
+        TweenService:Create(ResizeArcStroke, TweenInfo.new(0.15), {
+            Color = Theme.SubText,
+            Transparency = 0.35,
+            Thickness = 3
+        }):Play()
+    end
+end))
+
+local OpenPill = Instance.new("TextButton")
+OpenPill.Size = UDim2.new(0, 48, 0, 48)
+OpenPill.AnchorPoint = Vector2.new(0.5, 0.5)
+OpenPill.Position = UDim2.new(0, 42, 0.5, 0)
+OpenPill.BackgroundColor3 = Theme.Bg
+OpenPill.Text = RealNoxenLogo and "" or "N"
+OpenPill.Font = Enum.Font.GothamBlack
+OpenPill.TextSize = 20
+OpenPill.TextColor3 = Theme.Accent
+OpenPill.Visible = false
+OpenPill.AutoButtonColor = false
+OpenPill.Parent = ScreenGui
+local OpenPillC = Instance.new("UICorner")
+OpenPillC.CornerRadius = UDim.new(0, 14)
+OpenPillC.Parent = OpenPill
+local OpenPillS = Instance.new("UIStroke")
+OpenPillS.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+OpenPillS.Color = Theme.Stroke
+OpenPillS.Thickness = 1.2
+OpenPillS.Parent = OpenPill
+StyleCard(OpenPill, OpenPillS)
+local OpenPillScale = Instance.new("UIScale")
+OpenPillScale.Scale = 0.8
+OpenPillScale.Parent = OpenPill
+
+if RealNoxenLogo then
+    local pImg = Instance.new("ImageLabel")
+    pImg.Size = UDim2.new(0, 28, 0, 28)
+    pImg.Position = UDim2.new(0.5, -14, 0.5, -14)
+    pImg.BackgroundTransparency = 1
+    pImg.Image = RealNoxenLogo
+    pImg.ImageColor3 = Theme.Accent
+    pImg.ScaleType = Enum.ScaleType.Fit
+    pImg.Parent = OpenPill
+end
+
+local pillDragged = false
+do
+    local dragging, dragStart, startPos
+    OpenPill.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            pillDragged = false
+            dragStart = inp.Position
+            startPos = OpenPill.Position
+        end
+    end)
+    Track(UserInputService.InputChanged:Connect(function(inp)
+        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local delta = inp.Position - dragStart
+            if delta.Magnitude > 5 then pillDragged = true end
+            OpenPill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end))
+    Track(UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+end
+
+local isUiOpen = true
+isAnimating = false
+
+local function AnimateOpen()
+    isUiOpen = true
+    Main.Visible = true
+    Main.GroupTransparency = 1
+    local targetScale = GetResponsiveScale()
+    MainScale.Scale = targetScale * 0.92
+    OpenPill.Visible = false
+    TweenService:Create(Main, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { GroupTransparency = 0 }):Play()
+    TweenService:Create(MainScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = targetScale }):Play()
+end
+
+local function SetOpen(state)
+    if isAnimating or state == isUiOpen then return end
+    isAnimating = true
+    if state then
+        TweenService:Create(OpenPillScale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.7 }):Play()
+        task.delay(0.14, function()
+            AnimateOpen()
+            isAnimating = false
+        end)
+    else
+        isUiOpen = false
+        TweenService:Create(Main, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { GroupTransparency = 1 }):Play()
+        TweenService:Create(MainScale, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.9 }):Play()
+        task.delay(0.22, function()
+            Main.Visible = false
+            OpenPill.Visible = true
+            OpenPillScale.Scale = 0.75
+            TweenService:Create(OpenPillScale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+            isAnimating = false
+        end)
+    end
+end
+
+MinBtn.MouseButton1Click:Connect(function() SetOpen(false) end)
+OpenPill.MouseButton1Click:Connect(function()
+    if pillDragged then
+        pillDragged = false
+        return
+    end
+    SetOpen(true)
+end)
+CloseBtn.MouseButton1Click:Connect(function()
+    if isAnimating then return end
+    isAnimating = true
+    local tiClose = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+    local tFade = TweenService:Create(Main, tiClose, { GroupTransparency = 1 })
+    TweenService:Create(MainScale, tiClose, { Scale = MainScale.Scale * 0.9 }):Play()
+    pcall(function()
+        if OpenPill then OpenPill.Visible = false end
+        local hud = ScreenGui:FindFirstChild("NoxenStatsHUD")
+        if hud then hud.Visible = false end
+    end)
+    tFade:Play()
+    tFade.Completed:Connect(function()
+        if GW_UNLOAD then pcall(GW_UNLOAD) end
+        for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+        pcall(function() ScreenGui:Destroy() end)
+    end)
+end)
+
+local ToggleKey = Enum.KeyCode.RightShift
+local ListeningKeybind = false
+
+Track(UserInputService.InputBegan:Connect(function(inp)
+    if ListeningKeybind or UserInputService:GetFocusedTextBox() then return end
+    if inp.KeyCode == ToggleKey then
+        SetOpen(not isUiOpen)
+    end
+end))
+
+local NotifyHolder = Instance.new("Frame")
+NotifyHolder.Size = UDim2.new(0, 290, 1, -28)
+NotifyHolder.Position = UDim2.new(1, -304, 0, 14)
+NotifyHolder.BackgroundTransparency = 1
+NotifyHolder.Parent = ScreenGui
+local NotifyLayout = Instance.new("UIListLayout")
+NotifyLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+NotifyLayout.Padding = UDim.new(0, 10)
+NotifyLayout.Parent = NotifyHolder
+
+local NoxenHub = {}
+local tabs = {}
+local activeTab = nil
+local tabOrder = 0
+
+function NoxenHub:Notify(title, msg, duration)
+    local dur = duration or 2.8
+    local wrap = Instance.new("Frame")
+    wrap.Size = UDim2.new(1, 0, 0, 66)
+    wrap.BackgroundTransparency = 1
+    wrap.Parent = NotifyHolder
+
+    local card = Instance.new("CanvasGroup")
+    card.Size = UDim2.new(1, 0, 1, 0)
+    card.Position = UDim2.new(0, 320, 0, 0)
+    card.BackgroundTransparency = 1
+    card.GroupTransparency = 1
+    card.BorderSizePixel = 0
+    card.Parent = wrap
+    local cc = Instance.new("UICorner")
+    cc.CornerRadius = UDim.new(0, 13)
+    cc.Parent = card
+    local cs = Instance.new("UIStroke")
+    cs.Color = Color3.fromRGB(255, 255, 255)
+    cs.Thickness = 1.1
+    cs.Transparency = 0.82
+    cs.Parent = card
+    local csg = Instance.new("UIGradient")
+    csg.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0),
+        NumberSequenceKeypoint.new(0.5, 0.45),
+        NumberSequenceKeypoint.new(1, 0.72)
+    })
+    csg.Rotation = 90
+    csg.Parent = cs
+
+    local cardBg = Instance.new("Frame")
+    cardBg.Size = UDim2.new(1, 0, 1, 0)
+    cardBg.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    cardBg.BackgroundTransparency = 0.06
+    cardBg.BorderSizePixel = 0
+    cardBg.ZIndex = 0
+    cardBg.Parent = card
+    local cardBgG = Instance.new("UIGradient")
+    cardBgG.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(26, 30, 44)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 18, 28))
+    })
+    cardBgG.Rotation = 90
+    cardBgG.Parent = cardBg
+
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(0, 3, 0, 32)
+    accent.Position = UDim2.new(0, 0, 0.5, -16)
+    accent.BackgroundColor3 = Theme.Emerald
+    accent.BorderSizePixel = 0
+    accent.Parent = card
+    local ac = Instance.new("UICorner")
+    ac.CornerRadius = UDim.new(1, 0)
+    ac.Parent = accent
+
+    if RealNoxenLogo then
+        local ni = Instance.new("ImageLabel")
+        ni.Size = UDim2.new(0, 22, 0, 22)
+        ni.Position = UDim2.new(0, 14, 0.5, -12)
+        ni.BackgroundTransparency = 1
+        ni.Image = RealNoxenLogo
+        ni.ImageColor3 = Theme.Accent
+        ni.ScaleType = Enum.ScaleType.Fit
+        ni.Parent = card
+    end
+
+    local textX = RealNoxenLogo and 46 or 16
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1, -textX - 12, 0, 18)
+    t.Position = UDim2.new(0, textX, 0, 11)
+    t.BackgroundTransparency = 1
+    t.Text = title
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = 12.5
+    t.TextColor3 = Theme.Text
+    t.TextXAlignment = Enum.TextXAlignment.Left
+    t.Parent = card
+
+    local d = Instance.new("TextLabel")
+    d.Size = UDim2.new(1, -textX - 12, 0, 16)
+    d.Position = UDim2.new(0, textX, 0, 31)
+    d.BackgroundTransparency = 1
+    d.Text = msg
+    d.Font = Enum.Font.GothamMedium
+    d.TextSize = 11.5
+    d.TextColor3 = Theme.SubText
+    d.TextXAlignment = Enum.TextXAlignment.Left
+    d.TextTruncate = Enum.TextTruncate.AtEnd
+    d.Parent = card
+
+    local prog = Instance.new("Frame")
+    prog.Size = UDim2.new(1, 0, 0, 2)
+    prog.Position = UDim2.new(0, 0, 1, -2)
+    prog.BackgroundColor3 = Theme.Emerald
+    prog.BorderSizePixel = 0
+    prog.Parent = card
+
+    TweenService:Create(card, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0, 0, 0, 0),
+        GroupTransparency = 0
+    }):Play()
+    card.Active = true
+    local hovered = false
+    local elapsed = 0
+    local dismissed = false
+    card.MouseEnter:Connect(function() hovered = true end)
+    card.MouseLeave:Connect(function() hovered = false end)
+
+    local nConn
+    nConn = Track(RunService.RenderStepped:Connect(function(dt)
+        if dismissed or not card or not card.Parent then
+            if nConn then nConn:Disconnect() end
+            return
+        end
+        if not hovered then
+            elapsed += dt
+            local rem = math.clamp(1 - (elapsed / dur), 0, 1)
+            prog.Size = UDim2.new(rem, 0, 0, 2)
+            if elapsed >= dur then
+                dismissed = true
+                if nConn then nConn:Disconnect() end
+                TweenService:Create(card, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+                    Position = UDim2.new(0, 320, 0, 0),
+                    GroupTransparency = 1
+                }):Play()
+                task.delay(0.26, function()
+                    if wrap and wrap.Parent then wrap:Destroy() end
+                end)
+            end
+        end
+    end))
+end
+
+function NoxenHub:AddTab(name, iconId)
+    tabOrder += 1
+    local btn = Instance.new("TextButton")
+    btn.LayoutOrder = tabOrder
+    btn.Size = UDim2.new(1, 0, 0, 36)
+    btn.BackgroundColor3 = Theme.Surface
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.ZIndex = 5
+    btn.Parent = TabList
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 9)
+    bc.Parent = btn
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(0, 3, 0, 18)
+    bar.Position = UDim2.new(0, 0, 0.5, -9)
+    bar.BackgroundColor3 = Theme.Accent
+    bar.BackgroundTransparency = 1
+    bar.BorderSizePixel = 0
+    bar.ZIndex = 6
+    bar.Parent = btn
+    local barC = Instance.new("UICorner")
+    barC.CornerRadius = UDim.new(1, 0)
+    barC.Parent = bar
+
+    local ic = Instance.new("ImageLabel")
+    ic.Size = UDim2.new(0, 16, 0, 16)
+    ic.Position = UDim2.new(0, 12, 0.5, -8)
+    ic.BackgroundTransparency = 1
+    ic.Image = iconId or Icons.Sparkles
+    ic.ImageColor3 = Theme.SubText
+    ic.ZIndex = 6
+    ic.Parent = btn
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -40, 1, 0)
+    lbl.Position = UDim2.new(0, 36, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = name
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 12.5
+    lbl.TextColor3 = Theme.SubText
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 6
+    lbl.Parent = btn
+
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, -24, 1, -20)
+    page.Position = UDim2.new(0, 12, 0, 10)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.ZIndex = 4
+    page.Parent = ContentHolder
+
+    local pl = Instance.new("UIListLayout")
+    pl.SortOrder = Enum.SortOrder.LayoutOrder
+    pl.Padding = UDim.new(0, 8)
+    pl.Parent = page
+
+    local pagePad = Instance.new("UIPadding")
+    pagePad.PaddingLeft = UDim.new(0, 2)
+    pagePad.PaddingRight = UDim.new(0, 4)
+    pagePad.PaddingTop = UDim.new(0, 2)
+    pagePad.PaddingBottom = UDim.new(0, 8)
+    pagePad.Parent = page
+
+    local itemOrder = 0
+    local function nextOrder()
+        itemOrder += 1
+        return itemOrder
+    end
+
+    local tabObj = { Button = btn, Bar = bar, Icon = ic, Label = lbl, Page = page }
+
+    local function Select()
+        for _, t in ipairs(tabs) do
+            t.Page.Visible = false
+            TweenService:Create(t.Button, TweenInfo.new(0.16), { BackgroundTransparency = 1 }):Play()
+            TweenService:Create(t.Bar, TweenInfo.new(0.16), { BackgroundTransparency = 1 }):Play()
+            TweenService:Create(t.Icon, TweenInfo.new(0.16), { ImageColor3 = Theme.SubText }):Play()
+            TweenService:Create(t.Label, TweenInfo.new(0.16), { TextColor3 = Theme.SubText }):Play()
+        end
+        page.Visible = true
+        activeTab = tabObj
+        TweenService:Create(btn, TweenInfo.new(0.16), { BackgroundTransparency = 0 }):Play()
+        TweenService:Create(bar, TweenInfo.new(0.16), { BackgroundTransparency = 0 }):Play()
+        TweenService:Create(ic, TweenInfo.new(0.16), { ImageColor3 = Theme.Accent }):Play()
+        TweenService:Create(lbl, TweenInfo.new(0.16), { TextColor3 = Theme.Text }):Play()
+    end
+
+    btn.MouseEnter:Connect(function()
+        if activeTab ~= tabObj then
+            TweenService:Create(btn, TweenInfo.new(0.14), { BackgroundTransparency = 0.55 }):Play()
+            TweenService:Create(lbl, TweenInfo.new(0.14), { TextColor3 = Theme.Text }):Play()
+            TweenService:Create(ic, TweenInfo.new(0.14), { ImageColor3 = Theme.Text }):Play()
+        end
+    end)
+    btn.MouseLeave:Connect(function()
+        if activeTab ~= tabObj then
+            TweenService:Create(btn, TweenInfo.new(0.14), { BackgroundTransparency = 1 }):Play()
+            TweenService:Create(lbl, TweenInfo.new(0.14), { TextColor3 = Theme.SubText }):Play()
+            TweenService:Create(ic, TweenInfo.new(0.14), { ImageColor3 = Theme.SubText }):Play()
+        end
+    end)
+    btn.MouseButton1Click:Connect(Select)
+    table.insert(tabs, tabObj)
+    if not activeTab then Select() end
+
+    function tabObj:AddSection(title)
+        local s = Instance.new("TextLabel")
+        s.LayoutOrder = nextOrder()
+        s.Size = UDim2.new(1, -6, 0, 20)
+        s.BackgroundTransparency = 1
+        s.Text = string.upper(title)
+        s.Font = Enum.Font.GothamBold
+        s.TextSize = 10.5
+        s.TextColor3 = Theme.SubText
+        s.TextXAlignment = Enum.TextXAlignment.Left
+        s.ZIndex = 5
+        s.Parent = page
+    end
+
+    function tabObj:AddToggle(label, default, callback)
+        local saveKey = "toggle:" .. tostring(label)
+        local state = LoadVal(saveKey, default == true) == true
+        local row = Instance.new("TextButton")
+        row.LayoutOrder = nextOrder()
+        row.Size = UDim2.new(1, -6, 0, 44)
+        row.BackgroundColor3 = Theme.Surface
+        row.Text = ""
+        row.AutoButtonColor = false
+        row.ZIndex = 5
+        row.Parent = page
+        local rc = Instance.new("UICorner")
+        rc.CornerRadius = UDim.new(0, 11)
+        rc.Parent = row
+        local rs = Instance.new("UIStroke")
+        rs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        rs.Color = Theme.Stroke
+        rs.Thickness = 1
+        rs.Transparency = 0.25
+        rs.Parent = row
+        StyleCard(row, rs)
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -68, 1, 0)
+        txt.Position = UDim2.new(0, 14, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = row
+
+        local pill = Instance.new("Frame")
+        pill.Size = UDim2.new(0, 38, 0, 20)
+        pill.Position = UDim2.new(1, -50, 0.5, -10)
+        pill.BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70)
+        pill.ZIndex = 6
+        pill.Parent = row
+        local pc = Instance.new("UICorner")
+        pc.CornerRadius = UDim.new(1, 0)
+        pc.Parent = pill
+
+        local function IsBrightAccent()
+            return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
+        end
+
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 14, 0, 14)
+        knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+        knob.BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+        knob.ZIndex = 7
+        knob.Parent = pill
+        local kc = Instance.new("UICorner")
+        kc.CornerRadius = UDim.new(1, 0)
+        kc.Parent = knob
+
+        row.MouseButton1Click:Connect(function()
+            state = not state
+            SaveVal(saveKey, state)
+            TweenService:Create(pill, TweenInfo.new(0.16), { BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70) }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.16), {
+                Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+                BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+            }):Play()
+            if callback then pcall(callback, state) end
+        end)
+        table.insert(ThemeRefreshers, function(ti)
+            if state then
+                TweenService:Create(pill, ti, { BackgroundColor3 = Theme.Emerald }):Play()
+                TweenService:Create(knob, ti, { BackgroundColor3 = IsBrightAccent() and Color3.fromRGB(16, 18, 28) or Theme.Accent }):Play()
+            end
+        end)
+    end
+
+    function tabObj:AddButton(label, callback)
+        local b = Instance.new("TextButton")
+        b.LayoutOrder = nextOrder()
+        b.Size = UDim2.new(1, -6, 0, 42)
+        b.BackgroundColor3 = Theme.Accent
+        b.BackgroundTransparency = 0.04
+        b.Text = ""
+        b.AutoButtonColor = false
+        b.ZIndex = 5
+        b.Parent = page
+        local bc2 = Instance.new("UICorner")
+        bc2.CornerRadius = UDim.new(0, 11)
+        bc2.Parent = b
+        local bGrad = Instance.new("UIGradient")
+        bGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 175, 195))
+        })
+        bGrad.Rotation = 90
+        bGrad.Parent = b
+        local bt = Instance.new("TextLabel")
+        bt.Size = UDim2.new(1, -24, 1, 0)
+        bt.Position = UDim2.new(0, 12, 0, 0)
+        bt.BackgroundTransparency = 1
+        bt.Text = label
+        bt.Font = Enum.Font.GothamBold
+        bt.TextSize = 12.5
+        bt.TextColor3 = Color3.fromRGB(10, 10, 14)
+        bt.TextXAlignment = Enum.TextXAlignment.Center
+        bt.ZIndex = 6
+        bt.Parent = b
+        table.insert(AccentButtons, { btn = b, txt = bt })
+        b.MouseEnter:Connect(function()
+            TweenService:Create(b, TweenInfo.new(0.14), { BackgroundTransparency = 0.14 }):Play()
+        end)
+        b.MouseLeave:Connect(function()
+            TweenService:Create(b, TweenInfo.new(0.14), { BackgroundTransparency = 0.04 }):Play()
+        end)
+        b.MouseButton1Click:Connect(function()
+            if callback then pcall(callback) end
+        end)
+    end
+
+    function tabObj:AddSlider(label, minVal, maxVal, defaultVal, callback)
+        local saveKey = "slider:" .. tostring(label)
+        local val = math.clamp(tonumber(LoadVal(saveKey, defaultVal or minVal)) or minVal, minVal, maxVal)
+        local box = Instance.new("Frame")
+        box.LayoutOrder = nextOrder()
+        box.Size = UDim2.new(1, -6, 0, 56)
+        box.BackgroundColor3 = Theme.Surface
+        box.ZIndex = 5
+        box.Parent = page
+        local bc2 = Instance.new("UICorner")
+        bc2.CornerRadius = UDim.new(0, 11)
+        bc2.Parent = box
+        local bs = Instance.new("UIStroke")
+        bs.Color = Theme.Stroke
+        bs.Thickness = 1
+        bs.Transparency = 0.25
+        bs.Parent = box
+        StyleCard(box, bs)
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -76, 0, 18)
+        txt.Position = UDim2.new(0, 14, 0, 9)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = box
+
+        local valLbl = Instance.new("TextBox")
+        valLbl.Size = UDim2.new(0, 48, 0, 22)
+        valLbl.Position = UDim2.new(1, -62, 0, 6)
+        valLbl.BackgroundColor3 = Color3.fromRGB(14, 16, 24)
+        valLbl.BackgroundTransparency = 0
+        valLbl.BorderSizePixel = 0
+        valLbl.ClearTextOnFocus = false
+        valLbl.Text = tostring(val)
+        valLbl.Font = Enum.Font.GothamBold
+        valLbl.TextSize = 12
+        valLbl.TextColor3 = Theme.Emerald
+        valLbl.TextXAlignment = Enum.TextXAlignment.Center
+        valLbl.ZIndex = 7
+        valLbl.Parent = box
+        local valCorner = Instance.new("UICorner")
+        valCorner.CornerRadius = UDim.new(0, 6)
+        valCorner.Parent = valLbl
+        local valStroke = Instance.new("UIStroke")
+        valStroke.Color = Color3.fromRGB(76, 82, 106)
+        valStroke.Thickness = 1
+        valStroke.Transparency = 0
+        valStroke.Parent = valLbl
+        valLbl.Focused:Connect(function()
+            valStroke.Color = Theme.Emerald
+        end)
+        valLbl.FocusLost:Connect(function()
+            valStroke.Color = Color3.fromRGB(76, 82, 106)
+        end)
+        table.insert(AccentTexts, valLbl)
+
+        local barHit = Instance.new("TextButton")
+        barHit.Size = UDim2.new(1, -28, 0, 20)
+        barHit.Position = UDim2.new(0, 14, 0, 28)
+        barHit.BackgroundTransparency = 1
+        barHit.Text = ""
+        barHit.AutoButtonColor = false
+        barHit.ZIndex = 9
+        barHit.Parent = box
+
+        local barBg = Instance.new("Frame")
+        barBg.Size = UDim2.new(1, 0, 0, 6)
+        barBg.Position = UDim2.new(0, 0, 0.5, -3)
+        barBg.BackgroundColor3 = Color3.fromRGB(46, 50, 66)
+        barBg.ZIndex = 6
+        barBg.Parent = barHit
+        local barBgC = Instance.new("UICorner")
+        barBgC.CornerRadius = UDim.new(1, 0)
+        barBgC.Parent = barBg
+
+        local fill = Instance.new("Frame")
+        local initRel = (val - minVal) / math.max(1, (maxVal - minVal))
+        fill.Size = UDim2.new(initRel, 0, 1, 0)
+        fill.BackgroundColor3 = Theme.Emerald
+        fill.ZIndex = 7
+        fill.Parent = barBg
+        table.insert(AccentFills, fill)
+        local fillC = Instance.new("UICorner")
+        fillC.CornerRadius = UDim.new(1, 0)
+        fillC.Parent = fill
+
+        local thumb = Instance.new("Frame")
+        thumb.Size = UDim2.new(0, 14, 0, 14)
+        thumb.Position = UDim2.new(initRel, -7, 0.5, -7)
+        thumb.BackgroundColor3 = Theme.Accent
+        thumb.BorderSizePixel = 0
+        thumb.ZIndex = 8
+        thumb.Parent = barBg
+        local thumbC = Instance.new("UICorner")
+        thumbC.CornerRadius = UDim.new(1, 0)
+        thumbC.Parent = thumb
+        local thumbS = Instance.new("UIStroke")
+        thumbS.Color = Theme.Bg
+        thumbS.Thickness = 2
+        thumbS.Parent = thumb
+
+        local function ApplySliderVal(newVal)
+            val = math.clamp(math.floor(newVal + 0.5), minVal, maxVal)
+            local rel = (val - minVal) / math.max(1, (maxVal - minVal))
+            fill.Size = UDim2.new(rel, 0, 1, 0)
+            thumb.Position = UDim2.new(rel, -7, 0.5, -7)
+            valLbl.Text = tostring(val)
+            if callback then pcall(callback, val) end
+        end
+
+        valLbl.FocusLost:Connect(function()
+            local n = tonumber(valLbl.Text)
+            if n then
+                ApplySliderVal(n)
+                SaveVal(saveKey, val)
+            else
+                valLbl.Text = tostring(val)
+            end
+        end)
+
+        local dragS = false
+        local function UpdateFromX(x)
+            local rel = math.clamp((x - barBg.AbsolutePosition.X) / math.max(1, barBg.AbsoluteSize.X), 0, 1)
+            ApplySliderVal(minVal + (maxVal - minVal) * rel)
+        end
+
+        barHit.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                dragS = true
+                UpdateFromX(inp.Position.X)
+            end
+        end)
+        Track(UserInputService.InputChanged:Connect(function(inp)
+            if dragS and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                UpdateFromX(inp.Position.X)
+            end
+        end))
+        Track(UserInputService.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if dragS then SaveVal(saveKey, val) end
+                dragS = false
+            end
+        end))
+    end
+
+    function tabObj:AddDropdown(label, options, defaultOpt, callback)
+        local saveKey = "dropdown:" .. tostring(label)
+        local selected = LoadVal(saveKey, defaultOpt or (options and options[1]) or "Select")
+        local open = false
+        local wrap = Instance.new("Frame")
+        wrap.LayoutOrder = nextOrder()
+        wrap.Size = UDim2.new(1, -6, 0, 44)
+        wrap.BackgroundColor3 = Theme.Surface
+        wrap.ClipsDescendants = true
+        wrap.ZIndex = 5
+        wrap.Parent = page
+        local wc = Instance.new("UICorner")
+        wc.CornerRadius = UDim.new(0, 11)
+        wc.Parent = wrap
+        local ws = Instance.new("UIStroke")
+        ws.Color = Theme.Stroke
+        ws.Thickness = 1
+        ws.Transparency = 0.25
+        ws.Parent = wrap
+        StyleCard(wrap, ws)
+
+        local hdr = Instance.new("TextButton")
+        hdr.Size = UDim2.new(1, 0, 0, 44)
+        hdr.BackgroundTransparency = 1
+        hdr.Text = ""
+        hdr.ZIndex = 6
+        hdr.Parent = wrap
+
+        local lblT = Instance.new("TextLabel")
+        lblT.Size = UDim2.new(1, -130, 1, 0)
+        lblT.Position = UDim2.new(0, 14, 0, 0)
+        lblT.BackgroundTransparency = 1
+        lblT.Text = label
+        lblT.Font = Enum.Font.GothamMedium
+        lblT.TextSize = 12.5
+        lblT.TextColor3 = Theme.Text
+        lblT.TextXAlignment = Enum.TextXAlignment.Left
+        lblT.ZIndex = 6
+        lblT.Parent = hdr
+
+        local selT = Instance.new("TextLabel")
+        selT.Size = UDim2.new(0, 120, 1, 0)
+        selT.Position = UDim2.new(1, -150, 0, 0)
+        selT.BackgroundTransparency = 1
+        selT.Text = tostring(selected)
+        selT.Font = Enum.Font.GothamMedium
+        selT.TextSize = 12
+        selT.TextColor3 = Theme.SubText
+        selT.TextXAlignment = Enum.TextXAlignment.Right
+        selT.TextTruncate = Enum.TextTruncate.AtEnd
+        selT.ZIndex = 7
+        selT.Parent = hdr
+
+        local chev = Instance.new("ImageLabel")
+        chev.Size = UDim2.new(0, 14, 0, 14)
+        chev.Position = UDim2.new(1, -24, 0.5, -7)
+        chev.BackgroundTransparency = 1
+        chev.Image = Icons.ChevronDown
+        chev.ImageColor3 = Theme.SubText
+        chev.ZIndex = 6
+        chev.Parent = hdr
+
+        local dropDiv = Instance.new("Frame")
+        dropDiv.Size = UDim2.new(1, -24, 0, 1)
+        dropDiv.Position = UDim2.new(0, 12, 0, 44)
+        dropDiv.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        dropDiv.BackgroundTransparency = 0.9
+        dropDiv.BorderSizePixel = 0
+        dropDiv.ZIndex = 6
+        dropDiv.Parent = wrap
+
+        local visibleListH = math.min(180, (#options) * 36 + 8)
+        local listFrame = Instance.new("ScrollingFrame")
+        listFrame.Size = UDim2.new(1, -16, 0, visibleListH)
+        listFrame.Position = UDim2.new(0, 8, 0, 48)
+        listFrame.BackgroundTransparency = 1
+        listFrame.BorderSizePixel = 0
+        listFrame.ScrollBarThickness = 3
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+        listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        listFrame.ZIndex = 6
+        listFrame.Parent = wrap
+        local lfp = Instance.new("UIPadding")
+        lfp.PaddingTop = UDim.new(0, 3)
+        lfp.PaddingBottom = UDim.new(0, 5)
+        lfp.PaddingLeft = UDim.new(0, 2)
+        lfp.PaddingRight = UDim.new(0, 2)
+        lfp.Parent = listFrame
+        local ll = Instance.new("UIListLayout")
+        ll.SortOrder = Enum.SortOrder.LayoutOrder
+        ll.Padding = UDim.new(0, 4)
+        ll.Parent = listFrame
+
+        local optBtns = {}
+        local function RefreshOpts()
+            for _, item in ipairs(optBtns) do
+                local isSel = (item.val == selected)
+                TweenService:Create(item.btn, TweenInfo.new(0.14), {
+                    BackgroundColor3 = isSel and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24),
+                    BackgroundTransparency = isSel and 0.08 or 0.45
+                }):Play()
+                TweenService:Create(item.stroke, TweenInfo.new(0.14), {
+                    Transparency = isSel and 0.80 or 0.92
+                }):Play()
+                item.txt.Font = isSel and Enum.Font.GothamBold or Enum.Font.GothamMedium
+                item.txt.TextColor3 = isSel and Theme.Accent or Theme.SubText
+                item.dot.Visible = isSel
+                item.bar.Visible = isSel
+            end
+        end
+
+        for idx, opt in ipairs(options or {}) do
+            local ob = Instance.new("TextButton")
+            ob.LayoutOrder = idx
+            ob.Size = UDim2.new(1, 0, 0, 32)
+            ob.BackgroundColor3 = (opt == selected) and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24)
+            ob.BackgroundTransparency = (opt == selected) and 0.08 or 0.45
+            ob.Text = ""
+            ob.AutoButtonColor = false
+            ob.ZIndex = 7
+            ob.Parent = listFrame
+            local oc = Instance.new("UICorner")
+            oc.CornerRadius = UDim.new(0, 8)
+            oc.Parent = ob
+            local os = Instance.new("UIStroke")
+            os.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            os.Color = Color3.fromRGB(255, 255, 255)
+            os.Thickness = 1
+            os.Transparency = (opt == selected) and 0.80 or 0.92
+            os.Parent = ob
+
+            local obBar = Instance.new("Frame")
+            obBar.Size = UDim2.new(0, 3, 0, 14)
+            obBar.Position = UDim2.new(0, 0, 0.5, -7)
+            obBar.BackgroundColor3 = Theme.Emerald
+            obBar.BorderSizePixel = 0
+            obBar.Visible = (opt == selected)
+            obBar.ZIndex = 8
+            obBar.Parent = ob
+            table.insert(AccentFills, obBar)
+            local obBarC = Instance.new("UICorner")
+            obBarC.CornerRadius = UDim.new(1, 0)
+            obBarC.Parent = obBar
+
+            local dot = Instance.new("ImageLabel")
+            dot.Size = UDim2.new(0, 13, 0, 13)
+            dot.Position = UDim2.new(1, -22, 0.5, -6)
+            dot.BackgroundTransparency = 1
+            dot.Image = "rbxassetid://10709790644"
+            dot.ImageColor3 = Theme.Emerald
+            dot.Visible = (opt == selected)
+            dot.ZIndex = 8
+            dot.Parent = ob
+            table.insert(AccentImages, dot)
+
+            local ot = Instance.new("TextLabel")
+            ot.Size = UDim2.new(1, -34, 1, 0)
+            ot.Position = UDim2.new(0, 12, 0, 0)
+            ot.BackgroundTransparency = 1
+            ot.Text = tostring(opt)
+            ot.Font = (opt == selected) and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            ot.TextSize = 12
+            ot.TextColor3 = (opt == selected) and Theme.Accent or Theme.SubText
+            ot.TextXAlignment = Enum.TextXAlignment.Left
+            ot.ZIndex = 8
+            ot.Parent = ob
+
+            ob.MouseEnter:Connect(function()
+                if opt ~= selected then
+                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
+                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.Text }):Play()
+                end
+            end)
+            ob.MouseLeave:Connect(function()
+                if opt ~= selected then
+                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(14, 16, 24), BackgroundTransparency = 0.45 }):Play()
+                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
+                end
+            end)
+
+            table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
+            ob.MouseButton1Click:Connect(function()
+                selected = opt
+                SaveVal(saveKey, selected)
+                selT.Text = tostring(opt)
+                RefreshOpts()
+                open = false
+                TweenService:Create(wrap, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, 44) }):Play()
+                TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = 0 }):Play()
+                if callback then pcall(callback, opt) end
+            end)
+        end
+        RefreshOpts()
+
+        hdr.MouseButton1Click:Connect(function()
+            open = not open
+            local targetH = open and (54 + visibleListH) or 44
+            TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
+            TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
+        end)
+    end
+
+    function tabObj:AddKeybind(label, defaultKey, callback)
+        local saveKey = "keybind:" .. tostring(label)
+        local currentKey = defaultKey or Enum.KeyCode.RightShift
+        local savedKeyName = LoadVal(saveKey, nil)
+        if type(savedKeyName) == "string" and Enum.KeyCode[savedKeyName] then
+            currentKey = Enum.KeyCode[savedKeyName]
+            if callback then pcall(callback, currentKey) end
+        end
+        local waiting = false
+        local row = Instance.new("Frame")
+        row.LayoutOrder = nextOrder()
+        row.Size = UDim2.new(1, -6, 0, 44)
+        row.BackgroundColor3 = Theme.Surface
+        row.ZIndex = 5
+        row.Parent = page
+        local rc = Instance.new("UICorner")
+        rc.CornerRadius = UDim.new(0, 11)
+        rc.Parent = row
+        local rs = Instance.new("UIStroke")
+        rs.Color = Theme.Stroke
+        rs.Thickness = 1
+        rs.Transparency = 0.25
+        rs.Parent = row
+        StyleCard(row, rs)
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -130, 1, 0)
+        txt.Position = UDim2.new(0, 14, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = row
+
+        local keyBtn = Instance.new("TextButton")
+        keyBtn.Size = UDim2.new(0, 96, 0, 26)
+        keyBtn.Position = UDim2.new(1, -108, 0.5, -13)
+        keyBtn.BackgroundColor3 = Theme.OptionBg
+        keyBtn.Text = currentKey.Name
+        keyBtn.Font = Enum.Font.GothamBold
+        keyBtn.TextSize = 11
+        keyBtn.TextColor3 = Theme.Text
+        keyBtn.AutoButtonColor = false
+        keyBtn.ZIndex = 6
+        keyBtn.Parent = row
+        local kc = Instance.new("UICorner")
+        kc.CornerRadius = UDim.new(0, 7)
+        kc.Parent = keyBtn
+        local ks = Instance.new("UIStroke")
+        ks.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        ks.Color = Theme.Stroke
+        ks.Thickness = 1
+        ks.Transparency = 0.3
+        ks.Parent = keyBtn
+
+        keyBtn.MouseEnter:Connect(function()
+            TweenService:Create(keyBtn, TweenInfo.new(0.14), { BackgroundColor3 = Theme.SurfaceHover }):Play()
+            TweenService:Create(ks, TweenInfo.new(0.14), { Color = Theme.Accent, Transparency = 0.1 }):Play()
+        end)
+        keyBtn.MouseLeave:Connect(function()
+            TweenService:Create(keyBtn, TweenInfo.new(0.14), { BackgroundColor3 = Theme.OptionBg }):Play()
+            TweenService:Create(ks, TweenInfo.new(0.14), { Color = Theme.Stroke, Transparency = 0.3 }):Play()
+        end)
+        keyBtn.MouseButton1Click:Connect(function()
+            if waiting then return end
+            waiting = true
+            ListeningKeybind = true
+            keyBtn.Text = "..."
+            keyBtn.TextColor3 = Theme.Emerald
+            local conn
+            conn = UserInputService.InputBegan:Connect(function(inp, gp)
+                if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode ~= Enum.KeyCode.Unknown then
+                    currentKey = inp.KeyCode
+                    SaveVal(saveKey, currentKey.Name)
+                    keyBtn.Text = currentKey.Name
+                    keyBtn.TextColor3 = Theme.Text
+                    waiting = false
+                    task.defer(function() ListeningKeybind = false end)
+                    if conn then conn:Disconnect() end
+                    if callback then pcall(callback, currentKey) end
+                end
+            end)
+        end)
+    end
+
+    function tabObj:AddColorSwatches(label, presets, callback)
+        local box = Instance.new("Frame")
+        box.LayoutOrder = nextOrder()
+        box.Size = UDim2.new(1, -6, 0, 52)
+        box.BackgroundColor3 = Theme.Surface
+        box.ZIndex = 5
+        box.Parent = page
+        local bc2 = Instance.new("UICorner")
+        bc2.CornerRadius = UDim.new(0, 11)
+        bc2.Parent = box
+        local bs = Instance.new("UIStroke")
+        bs.Color = Theme.Stroke
+        bs.Thickness = 1
+        bs.Transparency = 0.25
+        bs.Parent = box
+        StyleCard(box, bs)
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -180, 1, 0)
+        txt.Position = UDim2.new(0, 14, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = box
+
+        local holder = Instance.new("Frame")
+        holder.Size = UDim2.new(0, (#presets) * 28, 0, 24)
+        holder.Position = UDim2.new(1, -((#presets) * 28) - 12, 0.5, -12)
+        holder.BackgroundTransparency = 1
+        holder.ZIndex = 6
+        holder.Parent = box
+        local hl = Instance.new("UIListLayout")
+        hl.FillDirection = Enum.FillDirection.Horizontal
+        hl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+        hl.VerticalAlignment = Enum.VerticalAlignment.Center
+        hl.Padding = UDim.new(0, 6)
+        hl.Parent = holder
+
+        for _, p in ipairs(presets) do
+            local sw = Instance.new("TextButton")
+            sw.Size = UDim2.new(0, 22, 0, 22)
+            sw.BackgroundColor3 = p.color
+            sw.Text = ""
+            sw.AutoButtonColor = false
+            sw.ZIndex = 7
+            sw.Parent = holder
+            local sc = Instance.new("UICorner")
+            sc.CornerRadius = UDim.new(1, 0)
+            sc.Parent = sw
+            local ss = Instance.new("UIStroke")
+            ss.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            ss.Color = Theme.Bg
+            ss.Thickness = 1.5
+            ss.Parent = sw
+            sw.MouseButton1Click:Connect(function()
+                pcall(function()
+                    local cx = (sw.AbsolutePosition.X + sw.AbsoluteSize.X * 0.5) - Main.AbsolutePosition.X
+                    local cy = (sw.AbsolutePosition.Y + sw.AbsoluteSize.Y * 0.5) - Main.AbsolutePosition.Y
+                    local ripple = Instance.new("Frame")
+                    ripple.Name = "ThemeRipple"
+                    ripple.AnchorPoint = Vector2.new(0.5, 0.5)
+                    ripple.Position = UDim2.fromOffset(cx, cy)
+                    ripple.Size = UDim2.fromOffset(12, 12)
+                    ripple.BackgroundColor3 = p.color
+                    ripple.BackgroundTransparency = 0.68
+                    ripple.BorderSizePixel = 0
+                    ripple.ZIndex = 25
+                    ripple.Parent = Main
+                    local rc = Instance.new("UICorner")
+                    rc.CornerRadius = UDim.new(1, 0)
+                    rc.Parent = ripple
+                    local t = TweenService:Create(ripple, TweenInfo.new(0.58, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                        Size = UDim2.fromOffset(1500, 1500),
+                        BackgroundTransparency = 1
+                    })
+                    t:Play()
+                    t.Completed:Connect(function()
+                        if ripple and ripple.Parent then ripple:Destroy() end
+                    end)
+                end)
+                if callback then pcall(callback, p.color, p.name) end
+            end)
+        end
+    end
+
+    function tabObj:AddDropdownWithAction(label, options, defaultOpt, actionLabel, callback)
+        local saveKey = "dropdown:" .. tostring(label)
+        local selected = LoadVal(saveKey, defaultOpt or (options and options[1]) or "Select")
+        local open = false
+        local rowWrap = Instance.new("Frame")
+        rowWrap.LayoutOrder = nextOrder()
+        rowWrap.Size = UDim2.new(1, -6, 0, 44)
+        rowWrap.BackgroundTransparency = 1
+        rowWrap.ZIndex = 5
+        rowWrap.Parent = page
+
+        local wrap = Instance.new("Frame")
+        wrap.Size = UDim2.new(1, -92, 1, 0)
+        wrap.BackgroundColor3 = Theme.Surface
+        wrap.ClipsDescendants = true
+        wrap.ZIndex = 5
+        wrap.Parent = rowWrap
+        local wc = Instance.new("UICorner")
+        wc.CornerRadius = UDim.new(0, 11)
+        wc.Parent = wrap
+        local ws = Instance.new("UIStroke")
+        ws.Color = Theme.Stroke
+        ws.Thickness = 1
+        ws.Transparency = 0.25
+        ws.Parent = wrap
+        StyleCard(wrap, ws)
+
+        local hdr = Instance.new("TextButton")
+        hdr.Size = UDim2.new(1, 0, 0, 44)
+        hdr.BackgroundTransparency = 1
+        hdr.Text = ""
+        hdr.ZIndex = 6
+        hdr.Parent = wrap
+
+        local lblT = Instance.new("TextLabel")
+        lblT.Size = UDim2.new(1, -110, 1, 0)
+        lblT.Position = UDim2.new(0, 14, 0, 0)
+        lblT.BackgroundTransparency = 1
+        lblT.Text = label
+        lblT.Font = Enum.Font.GothamMedium
+        lblT.TextSize = 12.5
+        lblT.TextColor3 = Theme.Text
+        lblT.TextXAlignment = Enum.TextXAlignment.Left
+        lblT.ZIndex = 6
+        lblT.Parent = hdr
+
+        local selT = Instance.new("TextLabel")
+        selT.Size = UDim2.new(0, 96, 1, 0)
+        selT.Position = UDim2.new(1, -124, 0, 0)
+        selT.BackgroundTransparency = 1
+        selT.Text = tostring(selected)
+        selT.Font = Enum.Font.GothamMedium
+        selT.TextSize = 12
+        selT.TextColor3 = Theme.SubText
+        selT.TextXAlignment = Enum.TextXAlignment.Right
+        selT.TextTruncate = Enum.TextTruncate.AtEnd
+        selT.ZIndex = 7
+        selT.Parent = hdr
+
+        local chev = Instance.new("ImageLabel")
+        chev.Size = UDim2.new(0, 14, 0, 14)
+        chev.Position = UDim2.new(1, -24, 0.5, -7)
+        chev.BackgroundTransparency = 1
+        chev.Image = Icons.ChevronDown
+        chev.ImageColor3 = Theme.SubText
+        chev.ZIndex = 6
+        chev.Parent = hdr
+
+        local dropDiv = Instance.new("Frame")
+        dropDiv.Size = UDim2.new(1, -24, 0, 1)
+        dropDiv.Position = UDim2.new(0, 12, 0, 44)
+        dropDiv.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        dropDiv.BackgroundTransparency = 0.9
+        dropDiv.BorderSizePixel = 0
+        dropDiv.ZIndex = 6
+        dropDiv.Parent = wrap
+
+        local visibleListH = math.min(180, (#options) * 36 + 8)
+        local listFrame = Instance.new("ScrollingFrame")
+        listFrame.Size = UDim2.new(1, -16, 0, visibleListH)
+        listFrame.Position = UDim2.new(0, 8, 0, 48)
+        listFrame.BackgroundTransparency = 1
+        listFrame.BorderSizePixel = 0
+        listFrame.ScrollBarThickness = 3
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+        listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        listFrame.ZIndex = 6
+        listFrame.Parent = wrap
+        local lfp = Instance.new("UIPadding")
+        lfp.PaddingTop = UDim.new(0, 3)
+        lfp.PaddingBottom = UDim.new(0, 5)
+        lfp.PaddingLeft = UDim.new(0, 2)
+        lfp.PaddingRight = UDim.new(0, 2)
+        lfp.Parent = listFrame
+        local ll = Instance.new("UIListLayout")
+        ll.SortOrder = Enum.SortOrder.LayoutOrder
+        ll.Padding = UDim.new(0, 4)
+        ll.Parent = listFrame
+
+        local optBtns = {}
+        local function RefreshOpts()
+            for _, item in ipairs(optBtns) do
+                local isSel = (item.val == selected)
+                TweenService:Create(item.btn, TweenInfo.new(0.14), {
+                    BackgroundColor3 = isSel and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24),
+                    BackgroundTransparency = isSel and 0.08 or 0.45
+                }):Play()
+                TweenService:Create(item.stroke, TweenInfo.new(0.14), {
+                    Transparency = isSel and 0.80 or 0.92
+                }):Play()
+                item.txt.Font = isSel and Enum.Font.GothamBold or Enum.Font.GothamMedium
+                item.txt.TextColor3 = isSel and Theme.Accent or Theme.SubText
+                item.dot.Visible = isSel
+                item.bar.Visible = isSel
+            end
+        end
+
+        for idx, opt in ipairs(options or {}) do
+            local ob = Instance.new("TextButton")
+            ob.LayoutOrder = idx
+            ob.Size = UDim2.new(1, 0, 0, 32)
+            ob.BackgroundColor3 = (opt == selected) and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24)
+            ob.BackgroundTransparency = (opt == selected) and 0.08 or 0.45
+            ob.Text = ""
+            ob.AutoButtonColor = false
+            ob.ZIndex = 7
+            ob.Parent = listFrame
+            local oc = Instance.new("UICorner")
+            oc.CornerRadius = UDim.new(0, 8)
+            oc.Parent = ob
+            local os = Instance.new("UIStroke")
+            os.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            os.Color = Color3.fromRGB(255, 255, 255)
+            os.Thickness = 1
+            os.Transparency = (opt == selected) and 0.80 or 0.92
+            os.Parent = ob
+
+            local obBar = Instance.new("Frame")
+            obBar.Size = UDim2.new(0, 3, 0, 14)
+            obBar.Position = UDim2.new(0, 0, 0.5, -7)
+            obBar.BackgroundColor3 = Theme.Emerald
+            obBar.BorderSizePixel = 0
+            obBar.Visible = (opt == selected)
+            obBar.ZIndex = 8
+            obBar.Parent = ob
+            table.insert(AccentFills, obBar)
+            local obBarC = Instance.new("UICorner")
+            obBarC.CornerRadius = UDim.new(1, 0)
+            obBarC.Parent = obBar
+
+            local dot = Instance.new("ImageLabel")
+            dot.Size = UDim2.new(0, 13, 0, 13)
+            dot.Position = UDim2.new(1, -22, 0.5, -6)
+            dot.BackgroundTransparency = 1
+            dot.Image = "rbxassetid://10709790644"
+            dot.ImageColor3 = Theme.Emerald
+            dot.Visible = (opt == selected)
+            dot.ZIndex = 8
+            dot.Parent = ob
+            table.insert(AccentImages, dot)
+
+            local ot = Instance.new("TextLabel")
+            ot.Size = UDim2.new(1, -34, 1, 0)
+            ot.Position = UDim2.new(0, 12, 0, 0)
+            ot.BackgroundTransparency = 1
+            ot.Text = tostring(opt)
+            ot.Font = (opt == selected) and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            ot.TextSize = 12
+            ot.TextColor3 = (opt == selected) and Theme.Accent or Theme.SubText
+            ot.TextXAlignment = Enum.TextXAlignment.Left
+            ot.ZIndex = 8
+            ot.Parent = ob
+
+            ob.MouseEnter:Connect(function()
+                if opt ~= selected then
+                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
+                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.Text }):Play()
+                end
+            end)
+            ob.MouseLeave:Connect(function()
+                if opt ~= selected then
+                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(14, 16, 24), BackgroundTransparency = 0.45 }):Play()
+                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
+                end
+            end)
+
+            table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
+            ob.MouseButton1Click:Connect(function()
+                selected = opt
+                SaveVal(saveKey, selected)
+                selT.Text = ot.Text
+                RefreshOpts()
+                open = false
+                TweenService:Create(rowWrap, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, 44) }):Play()
+                TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = 0 }):Play()
+            end)
+        end
+        RefreshOpts()
+
+        hdr.MouseButton1Click:Connect(function()
+            open = not open
+            local targetH = open and (54 + visibleListH) or 44
+            TweenService:Create(rowWrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
+            TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
+        end)
+
+        local actBtn = Instance.new("TextButton")
+        actBtn.Size = UDim2.new(0, 84, 0, 44)
+        actBtn.Position = UDim2.new(1, -84, 0, 0)
+        actBtn.BackgroundColor3 = Theme.Accent
+        actBtn.BackgroundTransparency = 0.04
+        actBtn.Text = ""
+        actBtn.AutoButtonColor = false
+        actBtn.ZIndex = 5
+        actBtn.Parent = rowWrap
+        local ac2 = Instance.new("UICorner")
+        ac2.CornerRadius = UDim.new(0, 11)
+        ac2.Parent = actBtn
+        local aGrad = Instance.new("UIGradient")
+        aGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 175, 195))
+        })
+        aGrad.Rotation = 90
+        aGrad.Parent = actBtn
+        local at = Instance.new("TextLabel")
+        at.Size = UDim2.new(1, 0, 1, 0)
+        at.BackgroundTransparency = 1
+        at.Text = actionLabel or "Join"
+        at.Font = Enum.Font.GothamBold
+        at.TextSize = 12.5
+        at.TextColor3 = Color3.fromRGB(10, 10, 14)
+        at.ZIndex = 6
+        at.Parent = actBtn
+        table.insert(AccentButtons, { btn = actBtn, txt = at })
+        actBtn.MouseEnter:Connect(function()
+            TweenService:Create(actBtn, TweenInfo.new(0.14), { BackgroundTransparency = 0.14 }):Play()
+        end)
+        actBtn.MouseLeave:Connect(function()
+            TweenService:Create(actBtn, TweenInfo.new(0.14), { BackgroundTransparency = 0.04 }):Play()
+        end)
+        actBtn.MouseButton1Click:Connect(function()
+            if callback then pcall(callback, selected) end
+        end)
+    end
+
+    function tabObj:AddInputWithAction(placeholder, actionLabel, callback)
+        local rowWrap = Instance.new("Frame")
+        rowWrap.LayoutOrder = nextOrder()
+        rowWrap.Size = UDim2.new(1, -6, 0, 42)
+        rowWrap.BackgroundTransparency = 1
+        rowWrap.ZIndex = 5
+        rowWrap.Parent = page
+
+        local inBox = Instance.new("Frame")
+        inBox.Size = UDim2.new(1, -92, 1, 0)
+        inBox.BackgroundColor3 = Theme.Surface
+        inBox.ZIndex = 5
+        inBox.Parent = rowWrap
+        local ic = Instance.new("UICorner")
+        ic.CornerRadius = UDim.new(0, 11)
+        ic.Parent = inBox
+        local is = Instance.new("UIStroke")
+        is.Color = Theme.Stroke
+        is.Thickness = 1
+        is.Transparency = 0.25
+        is.Parent = inBox
+        StyleCard(inBox, is)
+
+        local tb = Instance.new("TextBox")
+        tb.Size = UDim2.new(1, -24, 1, 0)
+        tb.Position = UDim2.new(0, 12, 0, 0)
+        tb.BackgroundTransparency = 1
+        tb.Text = ""
+        tb.PlaceholderText = placeholder or "Enter value..."
+        tb.PlaceholderColor3 = Theme.SubText
+        tb.Font = Enum.Font.GothamMedium
+        tb.TextSize = 12
+        tb.TextColor3 = Theme.Text
+        tb.TextXAlignment = Enum.TextXAlignment.Left
+        tb.ClearTextOnFocus = false
+        tb.ZIndex = 6
+        tb.Parent = inBox
+        tb.Focused:Connect(function()
+            TweenService:Create(is, TweenInfo.new(0.16), { Color = Theme.Accent, Transparency = 0.45 }):Play()
+        end)
+        tb.FocusLost:Connect(function()
+            TweenService:Create(is, TweenInfo.new(0.16), { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.84 }):Play()
+        end)
+
+        local actBtn = Instance.new("TextButton")
+        actBtn.Size = UDim2.new(0, 84, 1, 0)
+        actBtn.Position = UDim2.new(1, -84, 0, 0)
+        actBtn.BackgroundColor3 = Theme.Accent
+        actBtn.BackgroundTransparency = 0.04
+        actBtn.Text = ""
+        actBtn.AutoButtonColor = false
+        actBtn.ZIndex = 5
+        actBtn.Parent = rowWrap
+        local ac2 = Instance.new("UICorner")
+        ac2.CornerRadius = UDim.new(0, 11)
+        ac2.Parent = actBtn
+        local aGrad = Instance.new("UIGradient")
+        aGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 175, 195))
+        })
+        aGrad.Rotation = 90
+        aGrad.Parent = actBtn
+        local at = Instance.new("TextLabel")
+        at.Size = UDim2.new(1, 0, 1, 0)
+        at.BackgroundTransparency = 1
+        at.Text = actionLabel or "Join"
+        at.Font = Enum.Font.GothamBold
+        at.TextSize = 12.5
+        at.TextColor3 = Color3.fromRGB(10, 10, 14)
+        at.ZIndex = 6
+        at.Parent = actBtn
+        table.insert(AccentButtons, { btn = actBtn, txt = at })
+        actBtn.MouseEnter:Connect(function()
+            TweenService:Create(actBtn, TweenInfo.new(0.14), { BackgroundTransparency = 0.14 }):Play()
+        end)
+        actBtn.MouseLeave:Connect(function()
+            TweenService:Create(actBtn, TweenInfo.new(0.14), { BackgroundTransparency = 0.04 }):Play()
+        end)
+        actBtn.MouseButton1Click:Connect(function()
+            if callback then pcall(callback, tb.Text) end
+        end)
+    end
+
+    function tabObj:AddCheckbox(label, default, callback)
+        local saveKey = "checkbox:" .. tostring(label)
+        local state = LoadVal(saveKey, default == true) == true
+        local row = Instance.new("TextButton")
+        row.LayoutOrder = nextOrder()
+        row.Size = UDim2.new(1, -6, 0, 44)
+        row.BackgroundColor3 = Theme.Surface
+        row.Text = ""
+        row.AutoButtonColor = false
+        row.ZIndex = 5
+        row.Parent = page
+        local rc = Instance.new("UICorner")
+        rc.CornerRadius = UDim.new(0, 11)
+        rc.Parent = row
+        local rs = Instance.new("UIStroke")
+        rs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        rs.Color = Theme.Stroke
+        rs.Thickness = 1
+        rs.Transparency = 0.25
+        rs.Parent = row
+        StyleCard(row, rs)
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -56, 1, 0)
+        txt.Position = UDim2.new(0, 14, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = row
+
+        local chk = Instance.new("Frame")
+        chk.Size = UDim2.new(0, 20, 0, 20)
+        chk.Position = UDim2.new(1, -34, 0.5, -10)
+        chk.BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(22, 26, 38)
+        chk.BorderSizePixel = 0
+        chk.ZIndex = 6
+        chk.Parent = row
+        local chkC = Instance.new("UICorner")
+        chkC.CornerRadius = UDim.new(0, 6)
+        chkC.Parent = chk
+        local chkS = Instance.new("UIStroke")
+        chkS.Color = Color3.fromRGB(255, 255, 255)
+        chkS.Thickness = 1
+        chkS.Transparency = state and 0.85 or 0.78
+        chkS.Parent = chk
+
+        row.MouseButton1Click:Connect(function()
+            state = not state
+            SaveVal(saveKey, state)
+            TweenService:Create(chk, TweenInfo.new(0.16), {
+                BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(22, 26, 38)
+            }):Play()
+            TweenService:Create(chkS, TweenInfo.new(0.16), {
+                Transparency = state and 0.85 or 0.78
+            }):Play()
+            if callback then pcall(callback, state) end
+        end)
+        table.insert(ThemeRefreshers, function(ti)
+            if state then
+                TweenService:Create(chk, ti, { BackgroundColor3 = Theme.Emerald }):Play()
+            end
+        end)
+    end
+
+    function tabObj:AddMultiDropdown(label, options, defaultSelected, callback)
+        local saveKey = "multi:" .. tostring(label)
+        local savedList = LoadVal(saveKey, defaultSelected)
+        local selectedMap = {}
+        if type(savedList) == "table" then
+            for _, v in ipairs(savedList) do selectedMap[v] = true end
+        end
+        local open = false
+
+        local function GetSelectedList()
+            local list = {}
+            for _, opt in ipairs(options or {}) do
+                if selectedMap[opt] then table.insert(list, opt) end
+            end
+            return list
+        end
+
+        local function FormatSelected()
+            local list = GetSelectedList()
+            if #list == 0 then return "None" end
+            return table.concat(list, ", ")
+        end
+
+        local wrap = Instance.new("Frame")
+        wrap.LayoutOrder = nextOrder()
+        wrap.Size = UDim2.new(1, -6, 0, 44)
+        wrap.BackgroundColor3 = Theme.Surface
+        wrap.ClipsDescendants = true
+        wrap.ZIndex = 5
+        wrap.Parent = page
+        local wc = Instance.new("UICorner")
+        wc.CornerRadius = UDim.new(0, 11)
+        wc.Parent = wrap
+        local ws = Instance.new("UIStroke")
+        ws.Color = Theme.Stroke
+        ws.Thickness = 1
+        ws.Transparency = 0.25
+        ws.Parent = wrap
+        StyleCard(wrap, ws)
+
+        local hdr = Instance.new("TextButton")
+        hdr.Size = UDim2.new(1, 0, 0, 44)
+        hdr.BackgroundTransparency = 1
+        hdr.Text = ""
+        hdr.ZIndex = 6
+        hdr.Parent = wrap
+
+        local lblT = Instance.new("TextLabel")
+        lblT.Size = UDim2.new(1, -155, 1, 0)
+        lblT.Position = UDim2.new(0, 14, 0, 0)
+        lblT.BackgroundTransparency = 1
+        lblT.Text = label
+        lblT.Font = Enum.Font.GothamMedium
+        lblT.TextSize = 12.5
+        lblT.TextColor3 = Theme.Text
+        lblT.TextXAlignment = Enum.TextXAlignment.Left
+        lblT.ZIndex = 6
+        lblT.Parent = hdr
+
+        local selT = Instance.new("TextLabel")
+        selT.Size = UDim2.new(0, 130, 1, 0)
+        selT.Position = UDim2.new(1, -160, 0, 0)
+        selT.BackgroundTransparency = 1
+        selT.Text = FormatSelected()
+        selT.Font = Enum.Font.GothamMedium
+        selT.TextSize = 11.5
+        selT.TextColor3 = Theme.SubText
+        selT.TextXAlignment = Enum.TextXAlignment.Right
+        selT.TextTruncate = Enum.TextTruncate.AtEnd
+        selT.ZIndex = 7
+        selT.Parent = hdr
+
+        local chev = Instance.new("ImageLabel")
+        chev.Size = UDim2.new(0, 14, 0, 14)
+        chev.Position = UDim2.new(1, -24, 0.5, -7)
+        chev.BackgroundTransparency = 1
+        chev.Image = Icons.ChevronDown
+        chev.ImageColor3 = Theme.SubText
+        chev.ZIndex = 6
+        chev.Parent = hdr
+
+        local dropDiv = Instance.new("Frame")
+        dropDiv.Size = UDim2.new(1, -24, 0, 1)
+        dropDiv.Position = UDim2.new(0, 12, 0, 44)
+        dropDiv.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        dropDiv.BackgroundTransparency = 0.9
+        dropDiv.BorderSizePixel = 0
+        dropDiv.ZIndex = 6
+        dropDiv.Parent = wrap
+
+        local actionRow = Instance.new("Frame")
+        actionRow.Size = UDim2.new(1, -20, 0, 26)
+        actionRow.Position = UDim2.new(0, 10, 0, 50)
+        actionRow.BackgroundTransparency = 1
+        actionRow.ZIndex = 7
+        actionRow.Parent = wrap
+
+        local function makeMiniAct(txt, xScale, xOff)
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(0.5, -4, 1, 0)
+            b.Position = UDim2.new(xScale, xOff, 0, 0)
+            b.BackgroundColor3 = Color3.fromRGB(18, 21, 32)
+            b.BackgroundTransparency = 0.2
+            b.Text = txt
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 11
+            b.TextColor3 = Theme.Text
+            b.AutoButtonColor = false
+            b.ZIndex = 8
+            b.Parent = actionRow
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UDim.new(0, 7)
+            c.Parent = b
+            local s = Instance.new("UIStroke")
+            s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            s.Color = Color3.fromRGB(255, 255, 255)
+            s.Thickness = 1
+            s.Transparency = 0.88
+            s.Parent = b
+            return b
+        end
+
+        local selAllBtn = makeMiniAct("Select All", 0, 0)
+        local clrAllBtn = makeMiniAct("Clear All", 0.5, 4)
+
+        local visibleListH = math.min(180, (#options) * 36 + 8)
+        local listFrame = Instance.new("ScrollingFrame")
+        listFrame.Size = UDim2.new(1, -16, 0, visibleListH)
+        listFrame.Position = UDim2.new(0, 8, 0, 82)
+        listFrame.BackgroundTransparency = 1
+        listFrame.BorderSizePixel = 0
+        listFrame.ScrollBarThickness = 3
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+        listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        listFrame.ZIndex = 6
+        listFrame.Parent = wrap
+        local lfp = Instance.new("UIPadding")
+        lfp.PaddingTop = UDim.new(0, 3)
+        lfp.PaddingBottom = UDim.new(0, 5)
+        lfp.PaddingLeft = UDim.new(0, 2)
+        lfp.PaddingRight = UDim.new(0, 2)
+        lfp.Parent = listFrame
+        local ll = Instance.new("UIListLayout")
+        ll.SortOrder = Enum.SortOrder.LayoutOrder
+        ll.Padding = UDim.new(0, 4)
+        ll.Parent = listFrame
+
+        local optBtns = {}
+        local function RefreshOpts()
+            for _, item in ipairs(optBtns) do
+                local isSel = (selectedMap[item.val] == true)
+                TweenService:Create(item.btn, TweenInfo.new(0.14), {
+                    BackgroundColor3 = isSel and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24),
+                    BackgroundTransparency = isSel and 0.08 or 0.45
+                }):Play()
+                TweenService:Create(item.stroke, TweenInfo.new(0.14), {
+                    Transparency = isSel and 0.80 or 0.92
+                }):Play()
+                item.txt.Font = isSel and Enum.Font.GothamBold or Enum.Font.GothamMedium
+                item.txt.TextColor3 = isSel and Theme.Accent or Theme.SubText
+                item.dot.Visible = isSel
+                item.bar.Visible = isSel
+            end
+            selT.Text = FormatSelected()
+        end
+
+        for idx, opt in ipairs(options or {}) do
+            local isInit = (selectedMap[opt] == true)
+            local ob = Instance.new("TextButton")
+            ob.LayoutOrder = idx
+            ob.Size = UDim2.new(1, 0, 0, 32)
+            ob.BackgroundColor3 = isInit and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24)
+            ob.BackgroundTransparency = isInit and 0.08 or 0.45
+            ob.Text = ""
+            ob.AutoButtonColor = false
+            ob.ZIndex = 7
+            ob.Parent = listFrame
+            local oc = Instance.new("UICorner")
+            oc.CornerRadius = UDim.new(0, 8)
+            oc.Parent = ob
+            local os = Instance.new("UIStroke")
+            os.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            os.Color = Color3.fromRGB(255, 255, 255)
+            os.Thickness = 1
+            os.Transparency = isInit and 0.80 or 0.92
+            os.Parent = ob
+
+            local obBar = Instance.new("Frame")
+            obBar.Size = UDim2.new(0, 3, 0, 14)
+            obBar.Position = UDim2.new(0, 0, 0.5, -7)
+            obBar.BackgroundColor3 = Theme.Emerald
+            obBar.BorderSizePixel = 0
+            obBar.Visible = isInit
+            obBar.ZIndex = 8
+            obBar.Parent = ob
+            table.insert(AccentFills, obBar)
+            local obBarC = Instance.new("UICorner")
+            obBarC.CornerRadius = UDim.new(1, 0)
+            obBarC.Parent = obBar
+
+            local dot = Instance.new("ImageLabel")
+            dot.Size = UDim2.new(0, 13, 0, 13)
+            dot.Position = UDim2.new(1, -22, 0.5, -6)
+            dot.BackgroundTransparency = 1
+            dot.Image = "rbxassetid://10709790644"
+            dot.ImageColor3 = Theme.Emerald
+            dot.Visible = isInit
+            dot.ZIndex = 8
+            dot.Parent = ob
+            table.insert(AccentImages, dot)
+
+            local ot = Instance.new("TextLabel")
+            ot.Size = UDim2.new(1, -34, 1, 0)
+            ot.Position = UDim2.new(0, 12, 0, 0)
+            ot.BackgroundTransparency = 1
+            ot.Text = tostring(opt)
+            ot.Font = isInit and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            ot.TextSize = 12
+            ot.TextColor3 = isInit and Theme.Accent or Theme.SubText
+            ot.TextXAlignment = Enum.TextXAlignment.Left
+            ot.ZIndex = 8
+            ot.Parent = ob
+
+            ob.MouseEnter:Connect(function()
+                if not selectedMap[opt] then
+                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
+                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.Text }):Play()
+                end
+            end)
+            ob.MouseLeave:Connect(function()
+                if not selectedMap[opt] then
+                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(14, 16, 24), BackgroundTransparency = 0.45 }):Play()
+                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
+                end
+            end)
+
+            table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
+            ob.MouseButton1Click:Connect(function()
+                selectedMap[opt] = not selectedMap[opt]
+                RefreshOpts()
+                local list = GetSelectedList()
+                SaveVal(saveKey, list)
+                if callback then pcall(callback, list, selectedMap) end
+            end)
+        end
+        RefreshOpts()
+
+        selAllBtn.MouseButton1Click:Connect(function()
+            for _, opt in ipairs(options or {}) do selectedMap[opt] = true end
+            RefreshOpts()
+            local list = GetSelectedList()
+            SaveVal(saveKey, list)
+            if callback then pcall(callback, list, selectedMap) end
+        end)
+        clrAllBtn.MouseButton1Click:Connect(function()
+            table.clear(selectedMap)
+            RefreshOpts()
+            SaveVal(saveKey, {})
+            if callback then pcall(callback, {}, selectedMap) end
+        end)
+
+        hdr.MouseButton1Click:Connect(function()
+            open = not open
+            local targetH = open and (88 + visibleListH) or 44
+            TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
+            TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
+        end)
+    end
+
+    function tabObj:AddColorPicker(label, defaultColor, callback)
+        local saveColorKey = "color:" .. tostring(label)
+        local col = defaultColor or Color3.fromRGB(52, 211, 153)
+        local savedCol = LoadVal(saveColorKey, nil)
+        if type(savedCol) == "table" and savedCol.r and savedCol.g and savedCol.b then
+            col = Color3.new(savedCol.r, savedCol.g, savedCol.b)
+        end
+        local h, s, v = col:ToHSV()
+        local open = false
+
+        local function ToHex(c)
+            return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+        end
+
+        local wrap = Instance.new("Frame")
+        wrap.LayoutOrder = nextOrder()
+        wrap.Size = UDim2.new(1, -6, 0, 44)
+        wrap.BackgroundColor3 = Theme.Surface
+        wrap.ClipsDescendants = true
+        wrap.ZIndex = 5
+        wrap.Parent = page
+        local wc = Instance.new("UICorner")
+        wc.CornerRadius = UDim.new(0, 11)
+        wc.Parent = wrap
+        local ws = Instance.new("UIStroke")
+        ws.Color = Theme.Stroke
+        ws.Thickness = 1
+        ws.Transparency = 0.25
+        ws.Parent = wrap
+        StyleCard(wrap, ws)
+
+        local hdr = Instance.new("TextButton")
+        hdr.Size = UDim2.new(1, 0, 0, 44)
+        hdr.BackgroundTransparency = 1
+        hdr.Text = ""
+        hdr.ZIndex = 6
+        hdr.Parent = wrap
+
+        local lblT = Instance.new("TextLabel")
+        lblT.Size = UDim2.new(1, -130, 1, 0)
+        lblT.Position = UDim2.new(0, 14, 0, 0)
+        lblT.BackgroundTransparency = 1
+        lblT.Text = label
+        lblT.Font = Enum.Font.GothamMedium
+        lblT.TextSize = 12.5
+        lblT.TextColor3 = Theme.Text
+        lblT.TextXAlignment = Enum.TextXAlignment.Left
+        lblT.ZIndex = 6
+        lblT.Parent = hdr
+
+        local hexLbl = Instance.new("TextLabel")
+        hexLbl.Size = UDim2.new(0, 64, 1, 0)
+        hexLbl.Position = UDim2.new(1, -110, 0, 0)
+        hexLbl.BackgroundTransparency = 1
+        hexLbl.Text = ToHex(col)
+        hexLbl.Font = Enum.Font.Code
+        hexLbl.TextSize = 11.5
+        hexLbl.TextColor3 = Theme.SubText
+        hexLbl.TextXAlignment = Enum.TextXAlignment.Right
+        hexLbl.ZIndex = 6
+        hexLbl.Parent = hdr
+
+        local preview = Instance.new("Frame")
+        preview.Size = UDim2.new(0, 28, 0, 18)
+        preview.Position = UDim2.new(1, -40, 0.5, -9)
+        preview.BackgroundColor3 = col
+        preview.BorderSizePixel = 0
+        preview.ZIndex = 6
+        preview.Parent = hdr
+        local prevC = Instance.new("UICorner")
+        prevC.CornerRadius = UDim.new(0, 5)
+        prevC.Parent = preview
+        local prevS = Instance.new("UIStroke")
+        prevS.Color = Color3.fromRGB(255, 255, 255)
+        prevS.Thickness = 1
+        prevS.Transparency = 0.78
+        prevS.Parent = preview
+
+        local cpDiv = Instance.new("Frame")
+        cpDiv.Size = UDim2.new(1, -24, 0, 1)
+        cpDiv.Position = UDim2.new(0, 12, 0, 44)
+        cpDiv.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        cpDiv.BackgroundTransparency = 0.9
+        cpDiv.BorderSizePixel = 0
+        cpDiv.ZIndex = 6
+        cpDiv.Parent = wrap
+
+        local svBox = Instance.new("TextButton")
+        svBox.Size = UDim2.new(1, -56, 0, 124)
+        svBox.Position = UDim2.new(0, 12, 0, 54)
+        svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        svBox.Text = ""
+        svBox.AutoButtonColor = false
+        svBox.ClipsDescendants = true
+        svBox.ZIndex = 7
+        svBox.Parent = wrap
+        local svC = Instance.new("UICorner")
+        svC.CornerRadius = UDim.new(0, 8)
+        svC.Parent = svBox
+
+        local whiteOverlay = Instance.new("Frame")
+        whiteOverlay.Size = UDim2.new(1, 0, 1, 0)
+        whiteOverlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        whiteOverlay.BorderSizePixel = 0
+        whiteOverlay.ZIndex = 8
+        whiteOverlay.Parent = svBox
+        local wg = Instance.new("UIGradient")
+        wg.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1)
+        })
+        wg.Rotation = 0
+        wg.Parent = whiteOverlay
+
+        local blackOverlay = Instance.new("Frame")
+        blackOverlay.Size = UDim2.new(1, 0, 1, 0)
+        blackOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        blackOverlay.BorderSizePixel = 0
+        blackOverlay.ZIndex = 9
+        blackOverlay.Parent = svBox
+        local bg = Instance.new("UIGradient")
+        bg.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 0)
+        })
+        bg.Rotation = 90
+        bg.Parent = blackOverlay
+
+        local svKnob = Instance.new("Frame")
+        svKnob.Size = UDim2.new(0, 12, 0, 12)
+        svKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+        svKnob.Position = UDim2.new(s, 0, 1 - v, 0)
+        svKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        svKnob.BorderSizePixel = 0
+        svKnob.ZIndex = 10
+        svKnob.Parent = svBox
+        local svKC = Instance.new("UICorner")
+        svKC.CornerRadius = UDim.new(1, 0)
+        svKC.Parent = svKnob
+        local svKS = Instance.new("UIStroke")
+        svKS.Color = Color3.fromRGB(0, 0, 0)
+        svKS.Thickness = 1.5
+        svKS.Parent = svKnob
+
+        local hueBar = Instance.new("TextButton")
+        hueBar.Size = UDim2.new(0, 22, 0, 124)
+        hueBar.Position = UDim2.new(1, -34, 0, 54)
+        hueBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        hueBar.Text = ""
+        hueBar.AutoButtonColor = false
+        hueBar.ZIndex = 7
+        hueBar.Parent = wrap
+        local hueC = Instance.new("UICorner")
+        hueC.CornerRadius = UDim.new(0, 7)
+        hueC.Parent = hueBar
+        local hueG = Instance.new("UIGradient")
+        hueG.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+            ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+            ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+            ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 255)),
+            ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+            ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0))
+        })
+        hueG.Rotation = 90
+        hueG.Parent = hueBar
+
+        local hueKnob = Instance.new("Frame")
+        hueKnob.Size = UDim2.new(1, 4, 0, 5)
+        hueKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+        hueKnob.Position = UDim2.new(0.5, 0, h, 0)
+        hueKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        hueKnob.BorderSizePixel = 0
+        hueKnob.ZIndex = 9
+        hueKnob.Parent = hueBar
+        local hueKC = Instance.new("UICorner")
+        hueKC.CornerRadius = UDim.new(1, 0)
+        hueKC.Parent = hueKnob
+        local hueKS = Instance.new("UIStroke")
+        hueKS.Color = Color3.fromRGB(0, 0, 0)
+        hueKS.Thickness = 1.2
+        hueKS.Parent = hueKnob
+
+        local function ApplyColor()
+            col = Color3.fromHSV(h, s, v)
+            svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+            preview.BackgroundColor3 = col
+            hexLbl.Text = ToHex(col)
+            svKnob.Position = UDim2.new(s, 0, 1 - v, 0)
+            hueKnob.Position = UDim2.new(0.5, 0, h, 0)
+            if callback then pcall(callback, col) end
+        end
+
+        local dragSV, dragHue = false, false
+        local function UpdateSV(pos)
+            s = math.clamp((pos.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
+            v = 1 - math.clamp((pos.Y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
+            ApplyColor()
+        end
+        local function UpdateHue(pos)
+            h = math.clamp((pos.Y - hueBar.AbsolutePosition.Y) / math.max(1, hueBar.AbsoluteSize.Y), 0, 0.999)
+            ApplyColor()
+        end
+
+        svBox.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                dragSV = true
+                UpdateSV(inp.Position)
+            end
+        end)
+        hueBar.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                dragHue = true
+                UpdateHue(inp.Position)
+            end
+        end)
+        Track(UserInputService.InputChanged:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+                if dragSV then UpdateSV(inp.Position)
+                elseif dragHue then UpdateHue(inp.Position) end
+            end
+        end))
+        Track(UserInputService.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if dragSV or dragHue then
+                    SaveVal(saveColorKey, { r = col.R, g = col.G, b = col.B })
+                end
+                dragSV = false
+                dragHue = false
+            end
+        end))
+
+        hdr.MouseButton1Click:Connect(function()
+            open = not open
+            TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Size = UDim2.new(1, -6, 0, open and 190 or 44)
+            }):Play()
+        end)
+    end
+
+    function tabObj:AddToggleWithColor(label, defaultState, defaultColor, onToggle, onColor)
+        local saveToggleKey = "toggle:" .. tostring(label)
+        local saveColorKey = "color:" .. tostring(label)
+        local state = LoadVal(saveToggleKey, defaultState == true) == true
+        local col = defaultColor or Color3.fromRGB(255, 255, 255)
+        local savedCol = LoadVal(saveColorKey, nil)
+        if type(savedCol) == "table" and savedCol.r and savedCol.g and savedCol.b then
+            col = Color3.new(savedCol.r, savedCol.g, savedCol.b)
+        end
+        local h, s, v = col:ToHSV()
+        local open = false
+
+        local function IsBrightAccent()
+            return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
+        end
+
+        local wrap = Instance.new("Frame")
+        wrap.LayoutOrder = nextOrder()
+        wrap.Size = UDim2.new(1, -6, 0, 44)
+        wrap.BackgroundColor3 = Theme.Surface
+        wrap.ClipsDescendants = true
+        wrap.ZIndex = 5
+        wrap.Parent = page
+        local wc = Instance.new("UICorner")
+        wc.CornerRadius = UDim.new(0, 11)
+        wc.Parent = wrap
+        local ws = Instance.new("UIStroke")
+        ws.Color = Theme.Stroke
+        ws.Thickness = 1
+        ws.Transparency = 0.25
+        ws.Parent = wrap
+        StyleCard(wrap, ws)
+
+        local hdr = Instance.new("TextButton")
+        hdr.Size = UDim2.new(1, 0, 0, 44)
+        hdr.BackgroundTransparency = 1
+        hdr.Text = ""
+        hdr.ZIndex = 6
+        hdr.Parent = wrap
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -110, 1, 0)
+        txt.Position = UDim2.new(0, 14, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = hdr
+
+        local swatchBtn = Instance.new("TextButton")
+        swatchBtn.Size = UDim2.new(0, 24, 0, 18)
+        swatchBtn.Position = UDim2.new(1, -82, 0.5, -9)
+        swatchBtn.BackgroundColor3 = col
+        swatchBtn.Text = ""
+        swatchBtn.AutoButtonColor = false
+        swatchBtn.ZIndex = 8
+        swatchBtn.Parent = hdr
+        local swC = Instance.new("UICorner")
+        swC.CornerRadius = UDim.new(0, 5)
+        swC.Parent = swatchBtn
+        local swS = Instance.new("UIStroke")
+        swS.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        swS.Color = Color3.fromRGB(255, 255, 255)
+        swS.Thickness = 1
+        swS.Transparency = 0.72
+        swS.Parent = swatchBtn
+
+        local pill = Instance.new("Frame")
+        pill.Size = UDim2.new(0, 38, 0, 20)
+        pill.Position = UDim2.new(1, -50, 0.5, -10)
+        pill.BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70)
+        pill.ZIndex = 7
+        pill.Parent = hdr
+        local pc = Instance.new("UICorner")
+        pc.CornerRadius = UDim.new(1, 0)
+        pc.Parent = pill
+
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 14, 0, 14)
+        knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+        knob.BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+        knob.ZIndex = 8
+        knob.Parent = pill
+        local kc = Instance.new("UICorner")
+        kc.CornerRadius = UDim.new(1, 0)
+        kc.Parent = knob
+
+        hdr.MouseButton1Click:Connect(function()
+            state = not state
+            SaveVal(saveToggleKey, state)
+            TweenService:Create(pill, TweenInfo.new(0.16), { BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70) }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.16), {
+                Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+                BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+            }):Play()
+            if onToggle then pcall(onToggle, state) end
+        end)
+        table.insert(ThemeRefreshers, function(ti)
+            if state then
+                TweenService:Create(pill, ti, { BackgroundColor3 = Theme.Emerald }):Play()
+                TweenService:Create(knob, ti, { BackgroundColor3 = IsBrightAccent() and Color3.fromRGB(16, 18, 28) or Theme.Accent }):Play()
+            end
+        end)
+
+        local cpDiv = Instance.new("Frame")
+        cpDiv.Size = UDim2.new(1, -24, 0, 1)
+        cpDiv.Position = UDim2.new(0, 12, 0, 44)
+        cpDiv.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        cpDiv.BackgroundTransparency = 0.9
+        cpDiv.BorderSizePixel = 0
+        cpDiv.ZIndex = 6
+        cpDiv.Parent = wrap
+
+        local svBox = Instance.new("TextButton")
+        svBox.Size = UDim2.new(1, -56, 0, 124)
+        svBox.Position = UDim2.new(0, 12, 0, 54)
+        svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+        svBox.Text = ""
+        svBox.AutoButtonColor = false
+        svBox.ClipsDescendants = true
+        svBox.ZIndex = 7
+        svBox.Parent = wrap
+        local svC = Instance.new("UICorner")
+        svC.CornerRadius = UDim.new(0, 8)
+        svC.Parent = svBox
+
+        local whiteOverlay = Instance.new("Frame")
+        whiteOverlay.Size = UDim2.new(1, 0, 1, 0)
+        whiteOverlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        whiteOverlay.BorderSizePixel = 0
+        whiteOverlay.ZIndex = 8
+        whiteOverlay.Parent = svBox
+        local wg = Instance.new("UIGradient")
+        wg.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 1)
+        })
+        wg.Rotation = 0
+        wg.Parent = whiteOverlay
+
+        local blackOverlay = Instance.new("Frame")
+        blackOverlay.Size = UDim2.new(1, 0, 1, 0)
+        blackOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        blackOverlay.BorderSizePixel = 0
+        blackOverlay.ZIndex = 9
+        blackOverlay.Parent = svBox
+        local bg = Instance.new("UIGradient")
+        bg.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(1, 0)
+        })
+        bg.Rotation = 90
+        bg.Parent = blackOverlay
+
+        local svKnob = Instance.new("Frame")
+        svKnob.Size = UDim2.new(0, 12, 0, 12)
+        svKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+        svKnob.Position = UDim2.new(s, 0, 1 - v, 0)
+        svKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        svKnob.BorderSizePixel = 0
+        svKnob.ZIndex = 10
+        svKnob.Parent = svBox
+        local svKC = Instance.new("UICorner")
+        svKC.CornerRadius = UDim.new(1, 0)
+        svKC.Parent = svKnob
+        local svKS = Instance.new("UIStroke")
+        svKS.Color = Color3.fromRGB(0, 0, 0)
+        svKS.Thickness = 1.5
+        svKS.Parent = svKnob
+
+        local hueBar = Instance.new("TextButton")
+        hueBar.Size = UDim2.new(0, 22, 0, 124)
+        hueBar.Position = UDim2.new(1, -34, 0, 54)
+        hueBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        hueBar.Text = ""
+        hueBar.AutoButtonColor = false
+        hueBar.ZIndex = 7
+        hueBar.Parent = wrap
+        local hueC = Instance.new("UICorner")
+        hueC.CornerRadius = UDim.new(0, 7)
+        hueC.Parent = hueBar
+        local hueG = Instance.new("UIGradient")
+        hueG.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+            ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+            ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+            ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 255)),
+            ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+            ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0))
+        })
+        hueG.Rotation = 90
+        hueG.Parent = hueBar
+
+        local hueKnob = Instance.new("Frame")
+        hueKnob.Size = UDim2.new(1, 4, 0, 5)
+        hueKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+        hueKnob.Position = UDim2.new(0.5, 0, h, 0)
+        hueKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        hueKnob.BorderSizePixel = 0
+        hueKnob.ZIndex = 9
+        hueKnob.Parent = hueBar
+        local hueKC = Instance.new("UICorner")
+        hueKC.CornerRadius = UDim.new(1, 0)
+        hueKC.Parent = hueKnob
+        local hueKS = Instance.new("UIStroke")
+        hueKS.Color = Color3.fromRGB(0, 0, 0)
+        hueKS.Thickness = 1.2
+        hueKS.Parent = hueKnob
+
+        local function ApplyColor()
+            col = Color3.fromHSV(h, s, v)
+            svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+            swatchBtn.BackgroundColor3 = col
+            svKnob.Position = UDim2.new(s, 0, 1 - v, 0)
+            hueKnob.Position = UDim2.new(0.5, 0, h, 0)
+            if onColor then pcall(onColor, col) end
+        end
+
+        local dragSV, dragHue = false, false
+        local function UpdateSV(pos)
+            s = math.clamp((pos.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
+            v = 1 - math.clamp((pos.Y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
+            ApplyColor()
+        end
+        local function UpdateHue(pos)
+            h = math.clamp((pos.Y - hueBar.AbsolutePosition.Y) / math.max(1, hueBar.AbsoluteSize.Y), 0, 0.999)
+            ApplyColor()
+        end
+
+        svBox.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                dragSV = true
+                UpdateSV(inp.Position)
+            end
+        end)
+        hueBar.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                dragHue = true
+                UpdateHue(inp.Position)
+            end
+        end)
+        Track(UserInputService.InputChanged:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+                if dragSV then UpdateSV(inp.Position)
+                elseif dragHue then UpdateHue(inp.Position) end
+            end
+        end))
+        Track(UserInputService.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if dragSV or dragHue then
+                    SaveVal(saveColorKey, { r = col.R, g = col.G, b = col.B })
+                end
+                dragSV = false
+                dragHue = false
+            end
+        end))
+
+        swatchBtn.MouseButton1Click:Connect(function()
+            open = not open
+            TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Size = UDim2.new(1, -6, 0, open and 190 or 44)
+            }):Play()
+        end)
+    end
+
+    function tabObj:AddToggleWithKeybind(label, defaultState, defaultKey, onToggle, onKeyChange)
+        local saveToggleKey = "toggle:" .. tostring(label)
+        local saveBindKey = "keybind:" .. tostring(label)
+        local state = LoadVal(saveToggleKey, defaultState == true) == true
+        local currentKey = defaultKey or Enum.KeyCode.Q
+        local savedKeyName = LoadVal(saveBindKey, nil)
+        if type(savedKeyName) == "string" and Enum.KeyCode[savedKeyName] then
+            currentKey = Enum.KeyCode[savedKeyName]
+        end
+        local waiting = false
+
+        local function IsBrightAccent()
+            return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
+        end
+
+        local row = Instance.new("TextButton")
+        row.LayoutOrder = nextOrder()
+        row.Size = UDim2.new(1, -6, 0, 44)
+        row.BackgroundColor3 = Theme.Surface
+        row.Text = ""
+        row.AutoButtonColor = false
+        row.ZIndex = 5
+        row.Parent = page
+        local rc = Instance.new("UICorner")
+        rc.CornerRadius = UDim.new(0, 11)
+        rc.Parent = row
+        local rs = Instance.new("UIStroke")
+        rs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        rs.Color = Theme.Stroke
+        rs.Thickness = 1
+        rs.Transparency = 0.25
+        rs.Parent = row
+        StyleCard(row, rs)
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -130, 1, 0)
+        txt.Position = UDim2.new(0, 14, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.Font = Enum.Font.GothamMedium
+        txt.TextSize = 12.5
+        txt.TextColor3 = Theme.Text
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.ZIndex = 6
+        txt.Parent = row
+
+        local keyBtn = Instance.new("TextButton")
+        keyBtn.Size = UDim2.new(0, 56, 0, 22)
+        keyBtn.Position = UDim2.new(1, -114, 0.5, -11)
+        keyBtn.BackgroundColor3 = Theme.OptionBg
+        keyBtn.Text = currentKey.Name
+        keyBtn.Font = Enum.Font.GothamBold
+        keyBtn.TextSize = 10.5
+        keyBtn.TextColor3 = Theme.SubText
+        keyBtn.TextTruncate = Enum.TextTruncate.AtEnd
+        keyBtn.AutoButtonColor = false
+        keyBtn.ZIndex = 8
+        keyBtn.Parent = row
+        local kbc = Instance.new("UICorner")
+        kbc.CornerRadius = UDim.new(0, 6)
+        kbc.Parent = keyBtn
+        local kbs = Instance.new("UIStroke")
+        kbs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        kbs.Color = Color3.fromRGB(255, 255, 255)
+        kbs.Thickness = 1
+        kbs.Transparency = 0.86
+        kbs.Parent = keyBtn
+
+        local pill = Instance.new("Frame")
+        pill.Size = UDim2.new(0, 38, 0, 20)
+        pill.Position = UDim2.new(1, -50, 0.5, -10)
+        pill.BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70)
+        pill.ZIndex = 7
+        pill.Parent = row
+        local pc = Instance.new("UICorner")
+        pc.CornerRadius = UDim.new(1, 0)
+        pc.Parent = pill
+
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 14, 0, 14)
+        knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+        knob.BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+        knob.ZIndex = 8
+        knob.Parent = pill
+        local kc = Instance.new("UICorner")
+        kc.CornerRadius = UDim.new(1, 0)
+        kc.Parent = knob
+
+        local function SetState(newState)
+            state = newState
+            SaveVal(saveToggleKey, state)
+            TweenService:Create(pill, TweenInfo.new(0.16), { BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70) }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.16), {
+                Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+                BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+            }):Play()
+            if onToggle then pcall(onToggle, state) end
+        end
+
+        row.MouseButton1Click:Connect(function()
+            SetState(not state)
+        end)
+
+        keyBtn.MouseButton1Click:Connect(function()
+            if waiting then return end
+            waiting = true
+            ListeningKeybind = true
+            keyBtn.Text = "..."
+            keyBtn.TextColor3 = Theme.Emerald
+            local conn
+            conn = UserInputService.InputBegan:Connect(function(inp)
+                if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode ~= Enum.KeyCode.Unknown then
+                    currentKey = inp.KeyCode
+                    SaveVal(saveBindKey, currentKey.Name)
+                    keyBtn.Text = currentKey.Name
+                    keyBtn.TextColor3 = Theme.SubText
+                    waiting = false
+                    task.defer(function() ListeningKeybind = false end)
+                    if conn then conn:Disconnect() end
+                    if onKeyChange then pcall(onKeyChange, currentKey) end
+                end
+            end)
+        end)
+
+        Track(UserInputService.InputBegan:Connect(function(inp)
+            if UserInputService:GetFocusedTextBox() or waiting or ListeningKeybind then return end
+            if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == currentKey then
+                SetState(not state)
+            end
+        end))
+
+        table.insert(ThemeRefreshers, function(ti)
+            if state then
+                TweenService:Create(pill, ti, { BackgroundColor3 = Theme.Emerald }):Play()
+                TweenService:Create(knob, ti, { BackgroundColor3 = IsBrightAccent() and Color3.fromRGB(16, 18, 28) or Theme.Accent }):Play()
+            end
+        end)
+    end
+
+    return tabObj
+end
+
+AnimateOpen()
+
+
+local function SyncGWT(label, field, def)
+    local v = LoadVal("toggle:" .. label, def == true) == true
+    GW_STATE[field] = v
+    return v
+end
+local function SyncGWS(label, field, def)
+    local v = tonumber(LoadVal("slider:" .. label, def)) or def
+    GW_STATE[field] = v
+    return v
+end
+local function SyncGWM(label, field)
+    local list = LoadVal("multi:" .. label, {})
+    local map = {}
+    if type(list) == "table" then
+        for _, v in ipairs(list) do map[v] = true end
+    end
+    GW_STATE[field] = map
+    return list
+end
+
+local allRarities = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Cosmic", "Secret", "Eternal", "Divine" }
+
+local FarmTab = NoxenHub:AddTab("Auto Farm", Icons.Sword)
+FarmTab:AddSection("Bird Catching")
+FarmTab:AddToggle("Auto Catch Birds", SyncGWT("Auto Catch Birds", "autoCatch", false), function(v) GW_STATE.autoCatch = v end)
+FarmTab:AddToggle("Auto Return and Store", SyncGWT("Auto Return and Store", "autoReturn", false), function(v) GW_STATE.autoReturn = v end)
+FarmTab:AddToggle("Auto Skip Bird Reveal", SyncGWT("Auto Skip Bird Reveal", "autoSkipReveal", false), function(v) GW_STATE.autoSkipReveal = v end)
+local initPrio = LoadVal("dropdown:Target Priority", "Nearest")
+GW_STATE.targetPriority = initPrio
+FarmTab:AddDropdown("Target Priority", { "Nearest", "Rarest", "Highest Income", "Largest", "Missing Index" }, initPrio, function(v) GW_STATE.targetPriority = v end)
+FarmTab:AddButton("Return to Your Pen", function()
+    if GW_SEND_HOME then GW_SEND_HOME() end
+end)
+FarmTab:AddSection("Target Filters")
+local skyBandOpts, speciesOpts, mutOpts = {}, {}, {}
+if GW_GET_LISTS then skyBandOpts, speciesOpts, mutOpts = GW_GET_LISTS() end
+FarmTab:AddMultiDropdown("Sky Bands", skyBandOpts, SyncGWM("Sky Bands", "skyBands"), function(_, map) GW_STATE.skyBands = map end)
+FarmTab:AddMultiDropdown("Rarities", allRarities, SyncGWM("Rarities", "rarities"), function(_, map) GW_STATE.rarities = map end)
+FarmTab:AddMultiDropdown("Species Whitelist", speciesOpts, SyncGWM("Species Whitelist", "speciesWhitelist"), function(_, map) GW_STATE.speciesWhitelist = map end)
+FarmTab:AddMultiDropdown("Species Blacklist", speciesOpts, SyncGWM("Species Blacklist", "speciesBlacklist"), function(_, map) GW_STATE.speciesBlacklist = map end)
+FarmTab:AddMultiDropdown("Mutation Filter", mutOpts, SyncGWM("Mutation Filter", "mutationFilter"), function(_, map) GW_STATE.mutationFilter = map end)
+FarmTab:AddSection("Training Current")
+FarmTab:AddToggle("Auto Train in Current", SyncGWT("Auto Train in Current", "autoTrainCurrent", false), function(v) GW_STATE.autoTrainCurrent = v end)
+FarmTab:AddToggle("Train When No Bird Matches", SyncGWT("Train When No Bird Matches", "trainNoBird", false), function(v) GW_STATE.trainNoBird = v end)
+FarmTab:AddToggle("Train When Zone Stamina Is Low", SyncGWT("Train When Zone Stamina Is Low", "trainLowStamina", false), function(v) GW_STATE.trainLowStamina = v end)
+FarmTab:AddSlider("Recover Below Stamina (%)", 5, 80, SyncGWS("Recover Below Stamina (%)", "recoverBelowStamina", 25), function(v) GW_STATE.recoverBelowStamina = v end)
+FarmTab:AddSection("Catch & Train Cycle")
+FarmTab:AddToggle("Alternate Catching and Training", SyncGWT("Alternate Catching and Training", "alternateCycle", false), function(v) GW_STATE.alternateCycle = v end)
+FarmTab:AddSlider("Catching Duration (seconds)", 5, 300, SyncGWS("Catching Duration (seconds)", "catchDuration", 30), function(v) GW_STATE.catchDuration = v end)
+FarmTab:AddSlider("Training Duration (seconds)", 5, 300, SyncGWS("Training Duration (seconds)", "trainDuration", 30), function(v) GW_STATE.trainDuration = v end)
+FarmTab:AddToggle("Auto Wing Ability", SyncGWT("Auto Wing Ability", "autoAbility", false), function(v) GW_STATE.autoAbility = v end)
+FarmTab:AddToggle("Auto Collect Feathers", SyncGWT("Auto Collect Feathers", "autoFeathers", false), function(v) GW_STATE.autoFeathers = v end)
+FarmTab:AddToggle("Auto Unlock Islands", SyncGWT("Auto Unlock Islands", "autoUnlockIslands", false), function(v) GW_STATE.autoUnlockIslands = v end)
+
+local PetsTab = NoxenHub:AddTab("Pets", Icons.Bird)
+PetsTab:AddSection("Wings & Pen")
+PetsTab:AddToggle("Auto Equip Best Wings", SyncGWT("Auto Equip Best Wings", "autoEquipWings", false), function(v) GW_STATE.autoEquipWings = v end)
+PetsTab:AddToggle("Auto Fill Pen with Best Birds", SyncGWT("Auto Fill Pen with Best Birds", "autoFillPen", false), function(v) GW_STATE.autoFillPen = v end)
+PetsTab:AddSection("Selective Selling")
+PetsTab:AddToggle("Auto Sell Allowed Birds", SyncGWT("Auto Sell Allowed Birds", "autoSell", false), function(v) GW_STATE.autoSell = v end)
+PetsTab:AddMultiDropdown("Allowed Rarities", allRarities, SyncGWM("Allowed Rarities", "sellRarities"), function(_, map) GW_STATE.sellRarities = map end)
+PetsTab:AddMultiDropdown("Species to Sell", speciesOpts, SyncGWM("Species to Sell", "sellSpecies"), function(_, map) GW_STATE.sellSpecies = map end)
+PetsTab:AddToggle("Keep Mutated Birds", SyncGWT("Keep Mutated Birds", "keepMutated", true), function(v) GW_STATE.keepMutated = v end)
+PetsTab:AddToggle("Keep Birds Larger Than 1.5x", SyncGWT("Keep Birds Larger Than 1.5x", "keepLarge", true), function(v) GW_STATE.keepLarge = v end)
+PetsTab:AddToggle("Keep Copies per Species", SyncGWT("Keep Copies per Species", "keepCopiesEnabled", false), function(v) GW_STATE.keepCopiesEnabled = v end)
+PetsTab:AddSlider("Copies to Keep", 1, 5, SyncGWS("Copies to Keep", "keepCopies", 1), function(v) GW_STATE.keepCopies = v end)
+
+local ProgTab = NoxenHub:AddTab("Progression", Icons.Sparkles)
+ProgTab:AddSection("Cash Upgrades")
+local function AttachCardSub(page)
+    local children = page:GetChildren()
+    local card = nil
+    local maxOrder = -1
+    for _, ch in ipairs(children) do
+        if ch:IsA("GuiObject") and ch.LayoutOrder > maxOrder then
+            maxOrder = ch.LayoutOrder
+            card = ch
+        end
+    end
+    if not card then return nil end
+    card.Size = UDim2.new(1, 0, 0, 56)
+    for _, ch in ipairs(card:GetChildren()) do
+        if ch:IsA("TextLabel") then
+            ch.Position = UDim2.new(0, 14, 0, 8)
+            ch.Size = UDim2.new(1, -78, 0, 20)
+            break
+        end
+    end
+    local sub = Instance.new("TextLabel")
+    sub.Size = UDim2.new(1, -78, 0, 16)
+    sub.Position = UDim2.new(0, 14, 0, 30)
+    sub.BackgroundTransparency = 1
+    sub.Font = Enum.Font.GothamMedium
+    sub.TextSize = 11
+    sub.TextColor3 = Color3.fromRGB(245, 175, 85)
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.TextTruncate = Enum.TextTruncate.AtEnd
+    sub.Text = ""
+    sub.ZIndex = 6
+    sub.Parent = card
+    return sub
+end
+ProgTab:AddToggle("Auto Upgrade Wing Training", SyncGWT("Auto Upgrade Wing Training", "autoUpgTraining", false), function(v) GW_STATE.autoUpgTraining = v end)
+local subTrain = AttachCardSub(ProgTab.Page)
+ProgTab:AddToggle("Auto Upgrade Trampoline Power", SyncGWT("Auto Upgrade Trampoline Power", "autoUpgTrampoline", false), function(v) GW_STATE.autoUpgTrampoline = v end)
+local subTramp = AttachCardSub(ProgTab.Page)
+ProgTab:AddToggle("Auto Upgrade Pen Slots", SyncGWT("Auto Upgrade Pen Slots", "autoUpgPens", false), function(v) GW_STATE.autoUpgPens = v end)
+local subPens = AttachCardSub(ProgTab.Page)
+ProgTab:AddSection("Wing Growth & Ascend")
+ProgTab:AddToggle("Auto Grow at Your Nest", SyncGWT("Auto Grow at Your Nest", "autoGrow", false), function(v) GW_STATE.autoGrow = v end)
+local subGrow = AttachCardSub(ProgTab.Page)
+ProgTab:AddToggle("Auto Ascend", SyncGWT("Auto Ascend", "autoAscend", false), function(v) GW_STATE.autoAscend = v end)
+task.spawn(function()
+    while not GW_STATE.destroyed and ProgTab.Page.Parent do
+        if GW_GET_PROG_STATUS then
+            local ok, st = pcall(GW_GET_PROG_STATUS, NoxenHub.Language == "PT")
+            if ok and type(st) == "table" then
+                local function apply(lbl, info)
+                    if not lbl or not info then return end
+                    lbl.Text = info.text or ""
+                    lbl.TextColor3 = info.ok and Color3.fromRGB(120, 220, 155) or Color3.fromRGB(245, 175, 85)
+                end
+                apply(subTrain, st.Training)
+                apply(subTramp, st.Trampoline)
+                apply(subPens, st.Pens)
+                apply(subGrow, st.Grow)
+            end
+        end
+        task.wait(1.0)
+    end
+end)
+
+local RewardsTab = NoxenHub:AddTab("Rewards", Icons.Gift)
+RewardsTab:AddSection("Free Claims")
+RewardsTab:AddToggle("Auto Claim Playtime Gifts", SyncGWT("Auto Claim Playtime Gifts", "autoClaimGifts", false), function(v) GW_STATE.autoClaimGifts = v end)
+RewardsTab:AddToggle("Auto Claim Daily Reward", SyncGWT("Auto Claim Daily Reward", "autoClaimDaily", false), function(v) GW_STATE.autoClaimDaily = v end)
+RewardsTab:AddToggle("Auto Claim Free Starter Bird", SyncGWT("Auto Claim Free Starter Bird", "autoClaimFreePet", false), function(v) GW_STATE.autoClaimFreePet = v end)
+RewardsTab:AddToggle("Auto Claim Discovery Rewards", SyncGWT("Auto Claim Discovery Rewards", "autoClaimIndex", false), function(v) GW_STATE.autoClaimIndex = v end)
+RewardsTab:AddSection("Session")
+RewardsTab:AddToggle("Anti-AFK", SyncGWT("Anti-AFK", "antiAfk", false), function(v) GW_STATE.antiAfk = v end)
+
+local SettingsTab = NoxenHub:AddTab("Settings", Icons.Settings)
+SettingsTab:AddSection("Global Config")
+
+local function ApplyFullTheme(col, name, silent)
+    Theme.Emerald = col
+    SaveVal("theme_name", name)
+    SaveVal("theme_rgb", { r = col.R, g = col.G, b = col.B })
+    local ti = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+    for _, t in ipairs(tabs) do
+        TweenService:Create(t.Bar, ti, { BackgroundColor3 = col }):Play()
+        if t == activeTab then
+            TweenService:Create(t.Icon, ti, { ImageColor3 = col }):Play()
+        end
+    end
+    local isWhiteTheme = (name == "White")
+    for _, item in ipairs(AccentButtons) do
+        if item.btn and item.btn.Parent then
+            TweenService:Create(item.btn, ti, { BackgroundColor3 = col }):Play()
+        end
+        if item.txt and item.txt.Parent then
+            TweenService:Create(item.txt, ti, {
+                TextColor3 = isWhiteTheme and Color3.fromRGB(10, 10, 14) or Color3.fromRGB(255, 255, 255)
+            }):Play()
+        end
+    end
+    for _, f in ipairs(AccentFills) do
+        if f and f.Parent then TweenService:Create(f, ti, { BackgroundColor3 = col }):Play() end
+    end
+    for _, tx in ipairs(AccentTexts) do
+        if tx and tx.Parent then TweenService:Create(tx, ti, { TextColor3 = col }):Play() end
+    end
+    for _, im in ipairs(AccentImages) do
+        if im and im.Parent then TweenService:Create(im, ti, { ImageColor3 = col }):Play() end
+    end
+    for _, fn in ipairs(ThemeRefreshers) do
+        pcall(fn, ti)
+    end
+
+    if not silent then
+        NoxenHub:Notify("Theme", "Accent color set to " .. tostring(name), 2.2)
+    end
+end
+
+local SearchResultsPage = Instance.new("ScrollingFrame")
+SearchResultsPage.Name = "SearchResultsPage"
+SearchResultsPage.Size = UDim2.new(1, -24, 1, -20)
+SearchResultsPage.Position = UDim2.new(0, 12, 0, 10)
+SearchResultsPage.BackgroundTransparency = 1
+SearchResultsPage.BorderSizePixel = 0
+SearchResultsPage.ScrollBarThickness = 3
+SearchResultsPage.CanvasSize = UDim2.new(0, 0, 0, 0)
+SearchResultsPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
+SearchResultsPage.Visible = false
+SearchResultsPage.ZIndex = 4
+SearchResultsPage.Parent = ContentHolder
+local srLayout = Instance.new("UIListLayout")
+srLayout.SortOrder = Enum.SortOrder.LayoutOrder
+srLayout.Padding = UDim.new(0, 8)
+srLayout.Parent = SearchResultsPage
+local srPad = Instance.new("UIPadding")
+srPad.PaddingLeft = UDim.new(0, 2)
+srPad.PaddingRight = UDim.new(0, 4)
+srPad.PaddingTop = UDim.new(0, 2)
+srPad.PaddingBottom = UDim.new(0, 8)
+srPad.Parent = SearchResultsPage
+
+local searchMoved = {}
+local function RestoreGlobalSearch()
+    for ch, origParent in pairs(searchMoved) do
+        if ch and ch.Parent and origParent and origParent.Parent then
+            ch.Parent = origParent
+            ch.Visible = true
+        end
+    end
+    table.clear(searchMoved)
+    SearchResultsPage.Visible = false
+    if activeTab and activeTab.Page then
+        activeTab.Page.Visible = true
+    end
+end
+
+for _, t in ipairs(tabs) do
+    t.Button.MouseButton1Click:Connect(function()
+        if SearchInput.Text ~= "" then
+            SearchInput.Text = ""
+        else
+            RestoreGlobalSearch()
+        end
+    end)
+end
+
+SearchInput:GetPropertyChangedSignal("Text"):Connect(function()
+    local q = string.lower(SearchInput.Text or "")
+    RestoreGlobalSearch()
+    if q == "" then return end
+    for _, t in ipairs(tabs) do
+        t.Page.Visible = false
+    end
+    SearchResultsPage.Visible = true
+    for _, t in ipairs(tabs) do
+        for _, ch in ipairs(t.Page:GetChildren()) do
+            if ch:IsA("GuiObject") and not ch:IsA("TextLabel") then
+                local found = false
+                if ch:IsA("TextButton") and string.find(string.lower(ch.Text or ""), q, 1, true) then
+                    found = true
+                end
+                if not found then
+                    for _, sub in ipairs(ch:GetDescendants()) do
+                        if (sub:IsA("TextLabel") or sub:IsA("TextButton")) and string.find(string.lower(sub.Text or ""), q, 1, true) then
+                            found = true
+                            break
+                        end
+                    end
+                end
+                if found then
+                    searchMoved[ch] = t.Page
+                    ch.Parent = SearchResultsPage
+                    ch.Visible = true
+                end
+            end
+        end
+    end
+end)
+
+SettingsTab:AddColorSwatches("Interface Color", {
+    { name = "Emerald", color = Color3.fromRGB(52, 211, 153) },
+    { name = "White", color = Color3.fromRGB(255, 255, 255) },
+    { name = "Purple", color = Color3.fromRGB(168, 85, 247) },
+    { name = "Cyan", color = Color3.fromRGB(56, 189, 248) },
+    { name = "Rose", color = Color3.fromRGB(244, 63, 94) },
+    { name = "Amber", color = Color3.fromRGB(251, 191, 36) }
+}, function(col, name)
+    ApplyFullTheme(col, name)
+end)
+
+local HubI18nEnToPt = {
+    ["Main"] = "Principal",
+    ["Auto Farm"] = "Auto Farm",
+    ["BIRD CATCHING"] = "CAPTURA DE PÁSSAROS",
+    ["Auto Catch Birds"] = "Capturar Pássaros Automático",
+    ["Auto Return and Store"] = "Voltar e Guardar Automático",
+    ["Auto Skip Bird Reveal"] = "Pular Animação de Captura",
+    ["Target Priority"] = "Prioridade de Alvo",
+    ["Nearest"] = "Mais Próximo",
+    ["Rarest"] = "Mais Raro",
+    ["Highest Income"] = "Maior Renda",
+    ["Largest"] = "Maior Tamanho",
+    ["Missing Index"] = "Faltando no Índice",
+    ["Return to Your Pen"] = "Voltar para o Ninho",
+    ["TARGET FILTERS"] = "FILTROS DE ALVO",
+    ["Sky Bands"] = "Camadas do Céu",
+    ["Rarities"] = "Raridades",
+    ["Species Whitelist"] = "Espécies Permitidas",
+    ["Species Blacklist"] = "Espécies Bloqueadas",
+    ["Select All"] = "Selecionar todos",
+    ["Clear All"] = "Limpar tudo",
+    ["Mutation Filter"] = "Filtro de Mutação",
+    ["Any"] = "Qualquer",
+    ["Mutated Only"] = "Apenas Mutados",
+    ["Normal Only"] = "Apenas Normais",
+    ["TRAINING CURRENT"] = "CORRENTE DE TREINO",
+    ["Auto Train in Current"] = "Treinar na Corrente de Ar",
+    ["Train When No Bird Matches"] = "Treinar Sem Pássaro no Filtro",
+    ["Train When Zone Stamina Is Low"] = "Recuperar com Stamina Baixa",
+    ["Recover Below Stamina (%)"] = "Recuperar Abaixo de Stamina (%)",
+    ["CATCH & TRAIN CYCLE"] = "CICLO CAPTURA E TREINO",
+    ["Alternate Catching and Training"] = "Alternar Captura e Treino",
+    ["Catching Duration (seconds)"] = "Duração da Captura (segundos)",
+    ["Training Duration (seconds)"] = "Duração do Treino (segundos)",
+    ["Auto Wing Ability"] = "Usar Habilidade da Asa",
+    ["Auto Collect Feathers"] = "Coletar Penas Automático",
+    ["Auto Unlock Islands"] = "Auto Passar de Ilha",
+    ["Pets"] = "Pets",
+    ["WINGS & PEN"] = "ASAS E CERCADO",
+    ["Auto Equip Best Wings"] = "Equipar Melhores Asas",
+    ["Auto Fill Pen with Best Birds"] = "Preencher Cercado com Melhores",
+    ["SELECTIVE SELLING"] = "VENDA SELETIVA",
+    ["Auto Sell Allowed Birds"] = "Vender Pássaros Permitidos",
+    ["Allowed Rarities"] = "Raridades para Vender",
+    ["Species to Sell"] = "Espécies para Vender",
+    ["Keep Mutated Birds"] = "Manter Mutados",
+    ["Keep Birds Larger Than 1.5x"] = "Manter Maiores que 1.5x",
+    ["Keep Copies per Species"] = "Manter Cópias por Espécie",
+    ["Copies to Keep"] = "Quantidade de Cópias",
+    ["Progression"] = "Progressão",
+    ["CASH UPGRADES"] = "UPGRADES DE DINHEIRO",
+    ["Auto Upgrade Wing Training"] = "Upgrade Treino de Asas",
+    ["Auto Upgrade Trampoline Power"] = "Upgrade Trampolim",
+    ["Auto Upgrade Pen Slots"] = "Upgrade Slots do Cercado",
+    ["WING GROWTH & ASCEND"] = "CRESCIMENTO E ASCENSÃO",
+    ["Auto Grow at Your Nest"] = "Crescer Asas no Ninho",
+    ["Auto Ascend"] = "Ascensão Automática",
+    ["Rewards"] = "Recompensas",
+    ["FREE CLAIMS"] = "RESGATES GRÁTIS",
+    ["Auto Claim Playtime Gifts"] = "Resgatar Presentes de Tempo",
+    ["Auto Claim Daily Reward"] = "Resgatar Recompensa Diária",
+    ["Auto Claim Free Starter Bird"] = "Resgatar Pássaro Grátis",
+    ["Auto Claim Discovery Rewards"] = "Resgatar Recompensas do Índice",
+    ["SESSION"] = "SESSÃO",
+    ["Anti-AFK"] = "Anti-AFK",
+    ["Visuals"] = "Visuais",
+    ["Player"] = "Jogador",
+    ["Settings"] = "Configurações",
+    ["AUTOMATION"] = "AUTOMAÇÃO",
+    ["TARGETING"] = "MIRA",
+    ["ESP"] = "ESP",
+    ["MOVEMENT"] = "MOVIMENTO",
+    ["GLOBAL CONFIG"] = "CONFIGURAÇÃO GLOBAL",
+    ["Auto Farm"] = "Auto Farm",
+    ["Farm Mode"] = "Modo de Farm",
+    ["Nearest"] = "Mais Próximo",
+    ["Highest Level"] = "Maior Nível",
+    ["Boss Only"] = "Apenas Boss",
+    ["Teleport to Safe Zone"] = "Teleportar para Zona Segura",
+    ["Silent Aim"] = "Mira Silenciosa",
+    ["Silent Aim Keybind"] = "Tecla da Mira Silenciosa",
+    ["Hitboxes"] = "Partes do Corpo",
+    ["Head"] = "Cabeça",
+    ["Torso"] = "Tronco",
+    ["Left Arm"] = "Braço Esquerdo",
+    ["Right Arm"] = "Braço Direito",
+    ["FOV Radius"] = "Raio do FOV",
+    ["Player ESP"] = "ESP de Jogadores",
+    ["ESP Color"] = "Cor do ESP",
+    ["Show Health Bar"] = "Mostrar Barra de Vida",
+    ["Show Names"] = "Mostrar Nomes",
+    ["Show Distance"] = "Mostrar Distância",
+    ["WalkSpeed"] = "Velocidade",
+    ["JumpPower"] = "Força do Pulo",
+    ["Interface Color"] = "Cor da Interface",
+    ["Language"] = "Idioma",
+    ["Panel Keybind"] = "Tecla do Painel",
+    ["Search..."] = "Pesquisar...",
+    ["SERVER"] = "SERVIDOR",
+    ["Server Hop"] = "Trocar de Servidor",
+    ["Empty"] = "Vazio",
+    ["Random"] = "Aleatório",
+    ["Populated"] = "Com Gente",
+    ["Join"] = "Entrar",
+    ["Rejoin Current Server"] = "Reconectar ao Servidor Atual",
+    ["Copy Current Job ID"] = "Copiar Job ID Atual",
+    ["Performance HUD"] = "HUD de Desempenho",
+    ["Performance Mode"] = "Modo Performance"
+}
+
+local function ApplyHubLanguage(lang)
+    NoxenHub.Language = lang
+    SaveVal("lang", lang)
+    local isPt = (lang == "PT")
+    SearchInput.PlaceholderText = isPt and "Pesquisar..." or "Search..."
+    for _, d in ipairs(Main:GetDescendants()) do
+        if d:IsA("TextLabel") or d:IsA("TextButton") then
+            if d ~= TitleLbl and d ~= GameNameLbl and d ~= UserLbl and d ~= HandleLbl then
+                local orig = d:GetAttribute("NoxenOrigEn")
+                if not orig then
+                    orig = d.Text
+                    d:SetAttribute("NoxenOrigEn", orig)
+                end
+                if isPt then
+                    local tr = HubI18nEnToPt[orig]
+                    if tr then d.Text = tr end
+                else
+                    if HubI18nEnToPt[orig] then d.Text = orig end
+                end
+            end
+        end
+    end
+end
+
+NoxenHub.Language = "EN"
+SettingsTab:AddDropdown("Language", { "English", "Português (BR)" }, "English", function(choice)
+    local target = (choice == "Português (BR)") and "PT" or "EN"
+    ApplyHubLanguage(target)
+    if target == "PT" then
+        NoxenHub:Notify("Idioma", "Idioma alterado para Português (BR)", 2)
+    else
+        NoxenHub:Notify("Language", "Language set to English", 2)
+    end
+end)
+
+local StatsPill = Instance.new("Frame")
+StatsPill.Name = "NoxenStatsHUD"
+StatsPill.Size = UDim2.new(0, 304, 0, 36)
+StatsPill.Position = UDim2.new(0.5, -152, 0, 14)
+StatsPill.BackgroundColor3 = Theme.Surface
+StatsPill.Active = true
+StatsPill.Visible = LoadVal("toggle:Performance HUD", false) == true
+StatsPill.ZIndex = 40
+StatsPill.Parent = ScreenGui
+local spC = Instance.new("UICorner")
+spC.CornerRadius = UDim.new(1, 0)
+spC.Parent = StatsPill
+local spScale = Instance.new("UIScale")
+spScale.Scale = math.clamp(GetResponsiveScale(), 0.75, 1)
+spScale.Parent = StatsPill
+if workspace.CurrentCamera then
+    Track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+        spScale.Scale = math.clamp(GetResponsiveScale(), 0.75, 1)
+    end))
+end
+local spS = Instance.new("UIStroke")
+spS.Color = Theme.Stroke
+spS.Thickness = 1
+spS.Transparency = 0.25
+spS.Parent = StatsPill
+StyleCard(StatsPill, spS)
+MakeDraggable(StatsPill, StatsPill)
+
+if RealNoxenLogo then
+    local spLogo = Instance.new("ImageLabel")
+    spLogo.Size = UDim2.new(0, 18, 0, 18)
+    spLogo.Position = UDim2.new(0, 14, 0.5, -9)
+    spLogo.BackgroundTransparency = 1
+    spLogo.Image = RealNoxenLogo
+    spLogo.ImageColor3 = Theme.Accent
+    spLogo.ScaleType = Enum.ScaleType.Fit
+    spLogo.ZIndex = 41
+    spLogo.Parent = StatsPill
+else
+    local spLogoT = Instance.new("TextLabel")
+    spLogoT.Size = UDim2.new(0, 18, 0, 18)
+    spLogoT.Position = UDim2.new(0, 14, 0.5, -9)
+    spLogoT.BackgroundTransparency = 1
+    spLogoT.Text = "N"
+    spLogoT.Font = Enum.Font.GothamBlack
+    spLogoT.TextSize = 14
+    spLogoT.TextColor3 = Theme.Accent
+    spLogoT.ZIndex = 41
+    spLogoT.Parent = StatsPill
+end
+
+local spFps = Instance.new("TextLabel")
+spFps.Size = UDim2.new(0, 68, 1, 0)
+spFps.Position = UDim2.new(0, 40, 0, 0)
+spFps.BackgroundTransparency = 1
+spFps.Text = "FPS: 60"
+spFps.Font = Enum.Font.GothamBold
+spFps.TextSize = 11.5
+spFps.TextColor3 = Theme.Text
+spFps.TextXAlignment = Enum.TextXAlignment.Center
+spFps.ZIndex = 41
+spFps.Parent = StatsPill
+
+local spDiv1 = Instance.new("Frame")
+spDiv1.Size = UDim2.new(0, 1, 0, 16)
+spDiv1.Position = UDim2.new(0, 112, 0.5, -8)
+spDiv1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+spDiv1.BackgroundTransparency = 0.82
+spDiv1.BorderSizePixel = 0
+spDiv1.ZIndex = 41
+spDiv1.Parent = StatsPill
+
+local spPing = Instance.new("TextLabel")
+spPing.Size = UDim2.new(0, 82, 1, 0)
+spPing.Position = UDim2.new(0, 118, 0, 0)
+spPing.BackgroundTransparency = 1
+spPing.Text = "Ping: --"
+spPing.Font = Enum.Font.GothamBold
+spPing.TextSize = 11.5
+spPing.TextColor3 = Theme.Text
+spPing.TextXAlignment = Enum.TextXAlignment.Center
+spPing.ZIndex = 41
+spPing.Parent = StatsPill
+
+local spDiv2 = Instance.new("Frame")
+spDiv2.Size = UDim2.new(0, 1, 0, 16)
+spDiv2.Position = UDim2.new(0, 206, 0.5, -8)
+spDiv2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+spDiv2.BackgroundTransparency = 0.82
+spDiv2.BorderSizePixel = 0
+spDiv2.ZIndex = 41
+spDiv2.Parent = StatsPill
+
+local spRegion = Instance.new("TextLabel")
+spRegion.Size = UDim2.new(0, 82, 1, 0)
+spRegion.Position = UDim2.new(0, 212, 0, 0)
+spRegion.BackgroundTransparency = 1
+spRegion.Text = "SERVER"
+spRegion.Font = Enum.Font.GothamBold
+spRegion.TextSize = 11.5
+spRegion.TextColor3 = Theme.SubText
+spRegion.TextXAlignment = Enum.TextXAlignment.Center
+spRegion.ZIndex = 41
+spRegion.Parent = StatsPill
+
+task.spawn(function()
+    local reg = nil
+    pcall(function()
+        local req = (syn and syn.request) or http_request or request or (fluxus and fluxus.request)
+        if req then
+            local r = req({ Url = "http://ip-api.com/json/?fields=countryCode,region", Method = "GET" })
+            if r and r.Body then
+                local d = HttpService:JSONDecode(r.Body)
+                if d and d.countryCode then
+                    reg = d.region and (d.countryCode .. "-" .. d.region) or d.countryCode
+                end
+            end
+        end
+    end)
+    spRegion.Text = reg or (tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers))
+end)
+
+do
+    local frames, acc = 0, 0
+    Track(RunService.RenderStepped:Connect(function(dt)
+        if not StatsPill.Visible then return end
+        frames += 1
+        acc += dt
+        if acc >= 0.5 then
+            local fps = math.floor(frames / acc + 0.5)
+            spFps.Text = "FPS: " .. tostring(fps)
+            local pingVal = 0
+            pcall(function()
+                pingVal = math.floor(StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+            end)
+            spPing.Text = "Ping: " .. tostring(pingVal) .. "ms"
+            frames = 0
+            acc = 0
+        end
+    end))
+end
+
+SettingsTab:AddToggle("Performance HUD", false, function(on)
+    StatsPill.Visible = on
+end)
+
+SettingsTab:AddKeybind("Panel Keybind", ToggleKey, function(newKey)
+    ToggleKey = newKey
+    NoxenHub:Notify("Keybind", "Toggle key set to " .. newKey.Name, 2)
+end)
+
+SettingsTab:AddSection("Server")
+
+do
+    local perfBackup = {}
+    local perfLightBackup = nil
+    local perfTerrainBackup = nil
+    local perfConn = nil
+
+    local function ApplyPerfToObj(obj)
+        if perfBackup[obj] then return end
+        if obj:IsA("BasePart") then
+            perfBackup[obj] = { kind = "Part", Material = obj.Material, CastShadow = obj.CastShadow, Reflectance = obj.Reflectance }
+            pcall(function()
+                obj.Material = Enum.Material.SmoothPlastic
+                obj.CastShadow = false
+                obj.Reflectance = 0
+            end)
+        elseif obj:IsA("Decal") or obj:IsA("Texture") then
+            perfBackup[obj] = { kind = "Decal", Transparency = obj.Transparency }
+            pcall(function() obj.Transparency = 1 end)
+        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles") then
+            perfBackup[obj] = { kind = "Effect", Enabled = obj.Enabled }
+            pcall(function() obj.Enabled = false end)
+        end
+    end
+
+    local function SetPerformanceMode(enabled)
+        local Lighting = game:GetService("Lighting")
+        local Terrain = workspace:FindFirstChildOfClass("Terrain")
+        if enabled then
+            if not perfLightBackup then
+                perfLightBackup = { GlobalShadows = Lighting.GlobalShadows, ShadowSoftness = Lighting.ShadowSoftness, effects = {} }
+                for _, fx in ipairs(Lighting:GetChildren()) do
+                    if fx:IsA("PostEffect") then
+                        perfLightBackup.effects[fx] = fx.Enabled
+                        pcall(function() fx.Enabled = false end)
+                    end
+                end
+                pcall(function()
+                    Lighting.GlobalShadows = false
+                    Lighting.ShadowSoftness = 0
+                end)
+            end
+            if Terrain and not perfTerrainBackup then
+                perfTerrainBackup = {
+                    WaterWaveSize = Terrain.WaterWaveSize,
+                    WaterWaveSpeed = Terrain.WaterWaveSpeed,
+                    WaterReflectance = Terrain.WaterReflectance,
+                    WaterTransparency = Terrain.WaterTransparency
+                }
+                pcall(function()
+                    Terrain.WaterWaveSize = 0
+                    Terrain.WaterWaveSpeed = 0
+                    Terrain.WaterReflectance = 0
+                    Terrain.WaterTransparency = 0
+                end)
+            end
+            task.spawn(function()
+                for _, obj in ipairs(workspace:GetDescendants()) do
+                    ApplyPerfToObj(obj)
+                end
+            end)
+            if not perfConn then
+                perfConn = Track(workspace.DescendantAdded:Connect(function(obj)
+                    ApplyPerfToObj(obj)
+                end))
+            end
+        else
+            if perfConn then
+                pcall(function() perfConn:Disconnect() end)
+                perfConn = nil
+            end
+            for obj, data in pairs(perfBackup) do
+                if obj and obj.Parent then
+                    pcall(function()
+                        if data.kind == "Part" then
+                            obj.Material = data.Material
+                            obj.CastShadow = data.CastShadow
+                            obj.Reflectance = data.Reflectance
+                        elseif data.kind == "Decal" then
+                            obj.Transparency = data.Transparency
+                        elseif data.kind == "Effect" then
+                            obj.Enabled = data.Enabled
+                        end
+                    end)
+                end
+            end
+            table.clear(perfBackup)
+            if perfLightBackup then
+                pcall(function()
+                    Lighting.GlobalShadows = perfLightBackup.GlobalShadows
+                    Lighting.ShadowSoftness = perfLightBackup.ShadowSoftness
+                end)
+                for fx, wasOn in pairs(perfLightBackup.effects) do
+                    if fx and fx.Parent then pcall(function() fx.Enabled = wasOn end) end
+                end
+                perfLightBackup = nil
+            end
+            if Terrain and perfTerrainBackup then
+                pcall(function()
+                    Terrain.WaterWaveSize = perfTerrainBackup.WaterWaveSize
+                    Terrain.WaterWaveSpeed = perfTerrainBackup.WaterWaveSpeed
+                    Terrain.WaterReflectance = perfTerrainBackup.WaterReflectance
+                    Terrain.WaterTransparency = perfTerrainBackup.WaterTransparency
+                end)
+                perfTerrainBackup = nil
+            end
+        end
+    end
+
+    SettingsTab:AddToggle("Performance Mode", false, function(on)
+        SetPerformanceMode(on)
+    end)
+    if LoadVal("toggle:Performance Mode", false) == true then
+        SetPerformanceMode(true)
+    end
+end
+
+SettingsTab:AddDropdownWithAction("Server Hop", { "Empty", "Random", "Populated" }, "Random", "Join", function(mode)
+    task.spawn(function()
+        local TeleportService = game:GetService("TeleportService")
+        local HttpService = game:GetService("HttpService")
+        NoxenHub:Notify("Server", "Searching " .. tostring(mode) .. " server...", 2)
+        local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
+        local body = nil
+        pcall(function()
+            local req = (syn and syn.request) or http_request or request or (fluxus and fluxus.request)
+            if req then
+                local r = req({ Url = url, Method = "GET" })
+                if r and r.Body then body = r.Body end
+            else
+                body = game:HttpGet(url)
+            end
+        end)
+        if not body then
+            NoxenHub:Notify("Server", "Failed to fetch servers", 2.5)
+            return
+        end
+        local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+        if not ok or not data or not data.data then
+            NoxenHub:Notify("Server", "Invalid server list response", 2.5)
+            return
+        end
+        local candidates = {}
+        for _, srv in ipairs(data.data) do
+            if srv.id and srv.id ~= game.JobId and (srv.playing or 0) < (srv.maxPlayers or 1) then
+                table.insert(candidates, srv)
+            end
+        end
+        if #candidates == 0 then
+            NoxenHub:Notify("Server", "No available servers found", 2.5)
+            return
+        end
+        local chosen = nil
+        if mode == "Empty" then
+            table.sort(candidates, function(a, b) return (a.playing or 0) < (b.playing or 0) end)
+            chosen = candidates[1]
+        elseif mode == "Populated" then
+            table.sort(candidates, function(a, b) return (a.playing or 0) > (b.playing or 0) end)
+            chosen = candidates[1]
+        else
+            chosen = candidates[math.random(1, #candidates)]
+        end
+        if chosen and chosen.id then
+            NoxenHub:Notify("Server", "Joining server (" .. tostring(chosen.playing) .. "/" .. tostring(chosen.maxPlayers) .. ")...", 2.5)
+            pcall(function()
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, chosen.id, LocalPlayer)
+            end)
+        end
+    end)
+end)
+
+SettingsTab:AddButton("Rejoin Current Server", function()
+    local TeleportService = game:GetService("TeleportService")
+    NoxenHub:Notify("Server", "Rejoining current server...", 2.5)
+    local ok = pcall(function()
+        if game.JobId and game.JobId ~= "" then
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+        else
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        end
+    end)
+    if not ok then
+        pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
+    end
+end)
+
+SettingsTab:AddInputWithAction("Job ID...", "Join", function(jobId)
+    local clean = string.gsub(tostring(jobId or ""), "^%s*(.-)%s*$", "%1")
+    if clean == "" then
+        NoxenHub:Notify("Server", "Enter a valid Job ID", 2.2)
+        return
+    end
+    local TeleportService = game:GetService("TeleportService")
+    NoxenHub:Notify("Server", "Joining Job ID...", 2.5)
+    pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, clean, LocalPlayer)
+    end)
+end)
+
+SettingsTab:AddButton("Copy Current Job ID", function()
+    local jid = tostring(game.JobId or "")
+    if jid == "" then
+        NoxenHub:Notify("Server", "Job ID unavailable", 2.2)
+        return
+    end
+    local fn = setclipboard or toclipboard or (Clipboard and Clipboard.set)
+    if fn then
+        pcall(fn, jid)
+        NoxenHub:Notify("Server", "Job ID copied to clipboard!", 2.2)
+    else
+        NoxenHub:Notify("Server", "Clipboard not supported by executor", 2.5)
+    end
+end)
+
+
+if type(SavedState.theme_rgb) == "table" and SavedState.theme_rgb.r then
+    ApplyFullTheme(Color3.new(SavedState.theme_rgb.r, SavedState.theme_rgb.g, SavedState.theme_rgb.b), SavedState.theme_name or "White", true)
+end
+if SavedState.lang == "PT" then
+    ApplyHubLanguage("PT")
+end
+
+NoxenHub:Notify("Noxen", "Interface loaded successfully!", 3)
