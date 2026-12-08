@@ -439,6 +439,15 @@ task.spawn(function()
                 if r and r.Body and #r.Body > 100 then
                     wf("noxen_site_logo.png", r.Body)
                     RealNoxenLogo = gca("noxen_site_logo.png")
+                    if RealNoxenLogo then
+                        task.defer(function()
+                            if ExpLogo then ExpLogo.Image = RealNoxenLogo; ExpLogo.Visible = true end
+                            if ExpTitle then ExpTitle.Size = UDim2.new(1, -156, 1, 0); ExpTitle.Position = UDim2.new(0, 28, 0, 0) end
+                            if mpLogo then mpLogo.Image = RealNoxenLogo; mpLogo.Visible = true end
+                            if mpLbl then mpLbl.Visible = false end
+                            if MiniPill then MiniPill.Size = UDim2.new(0, 58, 0, 30); MiniPill.Position = UDim2.new(1, -70, 1, -44) end
+                        end)
+                    end
                 end
             end
         end
