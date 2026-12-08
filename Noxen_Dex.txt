@@ -1910,6 +1910,28 @@ mwBar.Position = UDim2.new(0, 6, 0, 30)
 mwBar.BackgroundTransparency = 1
 mwBar.ZIndex = 49
 
+local mwSearch = Instance.new("TextBox", mwBar)
+mwSearch.Size = UDim2.new(1, -420, 1, 0)
+mwSearch.Position = UDim2.new(0, 318, 0, 0)
+mwSearch.BackgroundColor3 = Studio.InputBg
+mwSearch.BorderSizePixel = 0
+mwSearch.Font = Enum.Font.Gotham
+mwSearch.TextSize = 11.5
+mwSearch.TextColor3 = Studio.Text
+mwSearch.PlaceholderText = "Search..."
+mwSearch.PlaceholderColor3 = Studio.SubText
+mwSearch.Text = ""
+mwSearch.ClearTextOnFocus = false
+mwSearch.TextXAlignment = Enum.TextXAlignment.Left
+mwSearch.ZIndex = 50
+Instance.new("UICorner", mwSearch).CornerRadius = UDim.new(0, 6)
+local mwsbStroke = Instance.new("UIStroke", mwSearch)
+mwsbStroke.Color = Studio.Border
+mwsbStroke.Thickness = 1
+mwsbStroke.Transparency = 0.3
+local mwSearchPad = Instance.new("UIPadding", mwSearch)
+mwSearchPad.PaddingLeft = UDim.new(0, 8)
+
 local mwActive = false
 local mwFilter = "All"
 local mwLogs = {}
@@ -1942,13 +1964,29 @@ local mwCatCols = {
     Added = Color3.fromRGB(245, 195, 95),
 }
 
+local mwAutoScroll = true
+mwScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+    local maxY = math.max(0, mwScroll.AbsoluteCanvasSize.Y - mwScroll.AbsoluteWindowSize.Y)
+    mwAutoScroll = (mwScroll.CanvasPosition.Y >= maxY - 24)
+end)
+
+local activeMonPop = nil
+local function closeMonPop()
+    if activeMonPop and activeMonPop.Parent then activeMonPop:Destroy() end
+    activeMonPop = nil
+end
+
+local mwIgnored = {}
 local function RenderMonitor()
     for _, ch in ipairs(mwScroll:GetChildren()) do
         if ch:IsA("GuiObject") then ch:Destroy() end
     end
+    local q = string.lower(mwSearch.Text or "")
     local ord = 0
     for _, e in ipairs(mwLogs) do
-        if mwFilter == "All" or mwFilter == e.cat then
+        local isIgn = (e.inst ~= nil and mwIgnored[e.inst] == true)
+        local passTab = (mwFilter == "Ignored") and isIgn or (not isIgn and (mwFilter == "All" or mwFilter == e.cat))
+        if passTab and (q == "" or string.find(string.lower(e.msg), q, 1, true)) then
             ord += 1
             local col = mwCatCols[e.cat] or Studio.Text
             local clickable = (e.inst ~= nil and e.inst.Parent ~= nil)
@@ -2031,7 +2069,9 @@ local function RenderMonitor()
             end
             row.MouseButton2Click:Connect(function()
                 if e.cat == "Remotes" and e.inst then
+                    closeMonPop()
                     local pop = Instance.new("Frame", ScreenGui)
+                    activeMonPop = pop
                     pop.Size = UDim2.new(0, 146, 0, 74)
                     local mp = UserInputService:GetMouseLocation()
                     local inset = game:GetService("GuiService"):GetGuiInset()
@@ -2046,13 +2086,18 @@ local function RenderMonitor()
                     local function mkM(lblTxt, colTxt, fn)
                         local b = Instance.new("TextButton", pop)
                         b.Size = UDim2.new(1, 0, 0, 24)
+                        b.BackgroundColor3 = Studio.SelectBg
                         b.BackgroundTransparency = 1
+                        b.BorderSizePixel = 0
                         b.Font = Enum.Font.Gotham
                         b.TextSize = 11.5
                         b.TextColor3 = colTxt or Studio.Text
                         b.Text = "  " .. lblTxt
                         b.TextXAlignment = Enum.TextXAlignment.Left
+                        b.AutoButtonColor = false
                         b.ZIndex = 66
+                        b.MouseEnter:Connect(function() b.BackgroundTransparency = 0 end)
+                        b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
                         b.MouseButton1Click:Connect(function()
                             if pop and pop.Parent then pop:Destroy() end
                             fn()
@@ -2064,10 +2109,17 @@ local function RenderMonitor()
                             pcall(setclipboard, clean)
                         end
                     end)
-                    mkM("Ignore Remote", Color3.fromRGB(245, 175, 85), function()
-                        mwIgnored[e.inst] = true
-                        RenderMonitor()
-                    end)
+                    if mwIgnored[e.inst] then
+                        mkM("Unignore Remote", Color3.fromRGB(120, 190, 255), function()
+                            mwIgnored[e.inst] = nil
+                            RenderMonitor()
+                        end)
+                    else
+                        mkM("Ignore Remote", Color3.fromRGB(245, 175, 85), function()
+                            mwIgnored[e.inst] = true
+                            RenderMonitor()
+                        end)
+                    end
                     mkM("Reset Ignored", Studio.SubText, function()
                         table.clear(mwIgnored)
                         RenderMonitor()
@@ -2076,18 +2128,27 @@ local function RenderMonitor()
             end)
         end
     end
-    task.defer(function()
-        if mwScroll and mwScroll.Parent then
-            mwScroll.CanvasPosition = Vector2.new(0, math.max(0, mwScroll.AbsoluteCanvasSize.Y - mwScroll.AbsoluteWindowSize.Y))
-        end
-    end)
+    if mwAutoScroll then
+        task.defer(function()
+            if mwScroll and mwScroll.Parent then
+                mwScroll.CanvasPosition = Vector2.new(0, math.max(0, mwScroll.AbsoluteCanvasSize.Y - mwScroll.AbsoluteWindowSize.Y))
+            end
+        end)
+    end
 end
 
-local mwIgnored = {}
+Track(UserInputService.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 and activeMonPop and activeMonPop.Parent then
+        local p = inp.Position
+        local ap = activeMonPop.AbsolutePosition
+        local as = activeMonPop.AbsoluteSize
+        local inside = (p.X >= ap.X and p.X <= ap.X + as.X and p.Y >= ap.Y and p.Y <= ap.Y + as.Y)
+        if not inside then closeMonPop() end
+    end
+end))
 local mwDirty = false
 local function pushMon(cat, msg, inst)
     if not mwActive then return end
-    if cat == "Remotes" and inst and mwIgnored[inst] then return end
     table.insert(mwLogs, { cat = cat, msg = tostring(msg), inst = inst, t = os.date("%H:%M:%S") })
     if #mwLogs > 250 then table.remove(mwLogs, 1) end
     mwDirty = true
@@ -2134,6 +2195,7 @@ mwFilterBtns.All = makeMwBtn("All", UDim2.new(0, 56, 0, 0), 34, function() setMw
 mwFilterBtns.Remotes = makeMwBtn("Remotes", UDim2.new(0, 94, 0, 0), 60, function() setMwFilter("Remotes") end)
 mwFilterBtns.Props = makeMwBtn("Props", UDim2.new(0, 158, 0, 0), 48, function() setMwFilter("Props") end)
 mwFilterBtns.Added = makeMwBtn("Added", UDim2.new(0, 210, 0, 0), 50, function() setMwFilter("Added") end)
+mwFilterBtns.Ignored = makeMwBtn("Ignored", UDim2.new(0, 264, 0, 0), 50, function() setMwFilter("Ignored") end)
 setMwFilter("All")
 
 makeMwBtn("Clear", UDim2.new(1, -96, 0, 0), 46, function()
@@ -2147,6 +2209,7 @@ makeMwBtn("Copy", UDim2.new(1, -46, 0, 0), 46, function()
         pcall(setclipboard, table.concat(out, "\n"))
     end
 end)
+mwSearch:GetPropertyChangedSignal("Text"):Connect(RenderMonitor)
 
 local function ToggleMonitor(force)
     local vis = (force ~= nil) and force or (not MonitorWin.Visible)
