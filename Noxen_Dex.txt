@@ -1,0 +1,4588 @@
+if not game:IsLoaded() then game.Loaded:Wait() end
+if getgenv and getgenv()._NoxenDexUnload then
+    pcall(getgenv()._NoxenDexUnload)
+end
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
+
+local Studio = {
+    BarBg = Color3.fromRGB(16, 18, 27),
+    PanelBg = Color3.fromRGB(13, 15, 22),
+    InputBg = Color3.fromRGB(10, 12, 18),
+    CatBg = Color3.fromRGB(22, 25, 36),
+    RowHover = Color3.fromRGB(30, 34, 49),
+    SelectBg = Color3.fromRGB(34, 44, 72),
+    Border = Color3.fromRGB(48, 53, 72),
+    Divider = Color3.fromRGB(32, 36, 50),
+    Text = Color3.fromRGB(238, 241, 248),
+    SubText = Color3.fromRGB(142, 150, 174),
+    ReadOnly = Color3.fromRGB(115, 122, 146),
+    CheckOn = Color3.fromRGB(86, 210, 255),
+    Accent = Color3.fromRGB(70, 150, 255),
+}
+
+local IconMapId = "rbxassetid://135148380892747"
+local IconSize = 32
+local IconCols = 18
+local Icons = {
+					Accessory = 1,
+					Actor = 2,
+					AdGui = 3,
+					AdPortal = 4,
+					AirController = 5,
+					AlignOrientation = 6,
+					AlignPosition = 7,
+					AngularVelocity = 8,
+					Animation = 9,
+					AnimationConstraint = 10,
+					AnimationController = 11,
+					AnimationFromVideoCreatorService = 12,
+					Animator = 13,
+					ArcHandles = 14,
+					Atmosphere = 15,
+					Attachment = 16,
+					AudioAnalyzer = 17,
+					AudioChannelMixer = 18,
+					AudioChannelSplitter = 19,
+					AudioChorus = 20,
+					AudioCompressor = 21,
+					AudioDeviceInput = 22,
+					AudioDeviceOutput = 23,
+					AudioDistortion = 24,
+					AudioEcho = 25,
+					AudioEmitter = 26,
+					AudioEqualizer = 27,
+					AudioFader = 28,
+					AudioFilter = 29,
+					AudioFlanger = 30,
+					AudioGate = 31,
+					AudioLimiter = 32,
+					AudioListener = 33,
+					AudioPitchShifter = 34,
+					AudioPlayer = 35,
+					AudioRecorder = 36,
+					AudioReverb = 37,
+					AudioTextToSpeech = 38,
+					AuroraScript = 39,
+					AvatarEditorService = 40,
+					AvatarSettings = 41,
+					Backpack = 42,
+					BallSocketConstraint = 43,
+					BasePlate = 44,
+					Beam = 45,
+					BillboardGui = 46,
+					BindableEvent = 47,
+					BindableFunction = 48,
+					BlockMesh = 49,
+					BloomEffect = 50,
+					BlurEffect = 51,
+					BodyAngularVelocity = 52,
+					BodyColors = 53,
+					BodyForce = 54,
+					BodyGyro = 55,
+					BodyPosition = 56,
+					BodyThrust = 57,
+					BodyVelocity = 58,
+					Bone = 59,
+					BoolValue = 60,
+					BoxHandleAdornment = 61,
+					Breakpoint = 62,
+					BrickColorValue = 63,
+					BubbleChatConfiguration = 64,
+					Buggaroo = 65,
+					Camera = 66,
+					CanvasGroup = 67,
+					CFrameValue = 68,
+					ChannelTabsConfiguration = 69,
+					CharacterControllerManager = 70,
+					CharacterMesh = 71,
+					Chat = 72,
+					ChatInputBarConfiguration = 73,
+					ChatWindowConfiguration = 74,
+					ChorusSoundEffect = 75,
+					Class = 76,
+					Cleanup = 77,
+					ClickDetector = 78,
+					ClientReplicator = 79,
+					ClimbController = 80,
+					Clouds = 81,
+					Color = 82,
+					ColorCorrectionEffect = 83,
+					CompressorSoundEffect = 84,
+					ConeHandleAdornment = 85,
+					Configuration = 86,
+					Constant = 87,
+					Constructor = 88,
+					Controller = 89,
+					CoreGui = 90,
+					CornerWedgePart = 91,
+					CylinderHandleAdornment = 92,
+					CylindricalConstraint = 93,
+					Decal = 94,
+					DepthOfFieldEffect = 95,
+					Dialog = 96,
+					DialogChoice = 97,
+					DistortionSoundEffect = 98,
+					DragDetector = 99,
+					EchoSoundEffect = 100,
+					EditableImage = 101,
+					EditableMesh = 102,
+					Enum = 103,
+					EnumMember = 104,
+					EqualizerSoundEffect = 105,
+					Event = 106,
+					Explosion = 107,
+					FaceControls = 108,
+					Field = 109,
+					File = 110,
+					Fire = 111,
+					FlangeSoundEffect = 112,
+					Folder = 113,
+					ForceField = 114,
+					Frame = 115,
+					Function = 116,
+					GameSettings = 117,
+					GroundController = 118,
+					Handles = 119,
+					HapticEffect = 120,
+					HapticService = 121,
+					HeightmapImporterService = 122,
+					Highlight = 123,
+					HingeConstraint = 124,
+					Humanoid = 125,
+					HumanoidDescription = 126,
+					IKControl = 127,
+					ImageButton = 128,
+					ImageHandleAdornment = 129,
+					ImageLabel = 130,
+					InputAction = 131,
+					InputBinding = 132,
+					InputContext = 133,
+					Interface = 134,
+					IntersectOperation = 135,
+					Keyword = 136,
+					Lighting = 137,
+					LinearVelocity = 138,
+					LineForce = 139,
+					LineHandleAdornment = 140,
+					LocalFile = 141,
+					LocalizationService = 142,
+					LocalizationTable = 143,
+					LocalScript = 144,
+					MaterialService = 145,
+					MaterialVariant = 146,
+					MemoryStoreService = 147,
+					MeshPart = 148,
+					Meshparts = 149,
+					MessagingService = 150,
+					Method = 151,
+					Model = 152,
+					Modelgroups = 153,
+					Module = 154,
+					ModuleScript = 155,
+					Motor6D = 156,
+					NegateOperation = 157,
+					NetworkClient = 158,
+					NoCollisionConstraint = 159,
+					Operator = 160,
+					PackageLink = 161,
+					Pants = 162,
+					Part = 163,
+					ParticleEmitter = 164,
+					Path2D = 165,
+					PathfindingLink = 166,
+					PathfindingModifier = 167,
+					PathfindingService = 168,
+					PitchShiftSoundEffect = 169,
+					Place = 170,
+					Placeholder = 171,
+					Plane = 172,
+					PlaneConstraint = 173,
+					Player = 174,
+					Players = 175,
+					PluginGuiService = 176,
+					PointLight = 177,
+					PrismaticConstraint = 178,
+					Property = 179,
+					ProximityPrompt = 180,
+					PublishService = 181,
+					Reference = 182,
+					RemoteEvent = 183,
+					RemoteFunction = 184,
+					RenderingTest = 185,
+					ReplicatedFirst = 186,
+					ReplicatedScriptService = 187,
+					ReplicatedStorage = 188,
+					ReverbSoundEffect = 189,
+					RigidConstraint = 190,
+					RobloxPluginGuiService = 191,
+					RocketPropulsion = 192,
+					RodConstraint = 193,
+					RopeConstraint = 194,
+					Rotate = 195,
+					ScreenGui = 196,
+					Script = 197,
+					ScrollingFrame = 198,
+					Seat = 199,
+					Selected_Workspace = 200,
+					SelectionBox = 201,
+					SelectionSphere = 202,
+					ServerScriptService = 203,
+					ServerStorage = 204,
+					Service = 205,
+					Shirt = 206,
+					ShirtGraphic = 207,
+					SkinnedMeshPart = 208,
+					Sky = 209,
+					Smoke = 210,
+					Snap = 211,
+					Snippet = 212,
+					SocialService = 213,
+					Sound = 214,
+					SoundEffect = 215,
+					SoundGroup = 216,
+					SoundService = 217,
+					Sparkles = 218,
+					SpawnLocation = 219,
+					SpecialMesh = 220,
+					SphereHandleAdornment = 221,
+					SpotLight = 222,
+					SpringConstraint = 223,
+					StandalonePluginScripts = 224,
+					StarterCharacterScripts = 225,
+					StarterGui = 226,
+					StarterPack = 227,
+					StarterPlayer = 228,
+					StarterPlayerScripts = 229,
+					Struct = 230,
+					StyleDerive = 231,
+					StyleLink = 232,
+					StyleRule = 233,
+					StyleSheet = 234,
+					SunRaysEffect = 235,
+					SurfaceAppearance = 236,
+					SurfaceGui = 237,
+					SurfaceLight = 238,
+					SurfaceSelection = 239,
+					SwimController = 240,
+					TaskScheduler = 241,
+					Team = 242,
+					Teams = 243,
+					Terrain = 244,
+					TerrainDetail = 245,
+					TestService = 246,
+					TextBox = 247,
+					TextBoxService = 248,
+					TextButton = 249,
+					TextChannel = 250,
+					TextChatCommand = 251,
+					TextChatService = 252,
+					TextLabel = 253,
+					TextString = 254,
+					Texture = 255,
+					Tool = 256,
+					Torque = 257,
+					TorsionSpringConstraint = 258,
+					Trail = 259,
+					TremoloSoundEffect = 260,
+					TrussPart = 261,
+					TypeParameter = 262,
+					UGCValidationService = 263,
+					UIAspectRatioConstraint = 264,
+					UICorner = 265,
+					UIDragDetector = 266,
+					UIFlexItem = 267,
+					UIGradient = 268,
+					UIGridLayout = 269,
+					UIListLayout = 270,
+					UIPadding = 271,
+					UIPageLayout = 272,
+					UIScale = 273,
+					UISizeConstraint = 274,
+					UIStroke = 275,
+					UITableLayout = 276,
+					UITextSizeConstraint = 277,
+					UnionOperation = 278,
+					Unit = 279,
+					UniversalConstraint = 280,
+					UnreliableRemoteEvent = 281,
+					UpdateAvailable = 282,
+					UserService = 283,
+					Value = 284,
+					Variable = 285,
+					VectorForce = 286,
+					VehicleSeat = 287,
+					VideoDisplay = 288,
+					VideoFrame = 289,
+					VideoPlayer = 290,
+					ViewportFrame = 291,
+					VirtualUser = 292,
+					VoiceChannel = 293,
+					Voicechat = 294,
+					VoiceChatService = 295,
+					VRService = 296,
+					WedgePart = 297,
+					Weld = 298,
+					WeldConstraint = 299,
+					Wire = 300,
+					WireframeHandleAdornment = 301,
+					Workspace = 302,
+					WorldModel = 303,
+					WrapDeformer = 304,
+					WrapLayer = 305,
+					WrapTarget = 306,
+					
+					Color3Value = 284,
+					IntValue = 284,
+					NumberValue = 284,
+					ObjectValue = 284,
+					RayValue = 284,
+					StringValue = 284,
+					Vector3Value = 284,
+}
+
+local Connections = {}
+local function Track(c)
+    table.insert(Connections, c)
+    return c
+end
+
+local function GetPath(inst)
+    if not inst then return "nil" end
+    if inst == game then return "game" end
+    local parts = {}
+    local cur = inst
+    local guard = 0
+    while cur and cur ~= game and guard < 40 do
+        guard += 1
+        local name = cur.Name
+        if cur.Parent == game then
+            table.insert(parts, 1, string.format('game:GetService("%s")', cur.ClassName))
+            return table.concat(parts, "")
+        elseif string.match(name, "^[%a_][%w_]*$") then
+            table.insert(parts, 1, "." .. name)
+        else
+            table.insert(parts, 1, string.format("[%q]", name))
+        end
+        cur = cur.Parent
+    end
+    return "game" .. table.concat(parts, "")
+end
+
+local IconAliases = {
+    PlayerScripts = "StarterPlayerScripts",
+    PlayerGui = "StarterGui",
+    StarterGear = "StarterPack",
+    ColorGradingEffect = "ColorCorrectionEffect",
+}
+local function ApplyClassIcon(imgLbl, className)
+    local mapped = IconAliases[className] or className
+    local raw = Icons[mapped] or 250
+    local idx = raw - 1
+    local col = idx % IconCols
+    local row = math.floor(idx / IconCols)
+    imgLbl.Image = IconMapId
+    imgLbl.ImageRectSize = Vector2.new(IconSize, IconSize)
+    imgLbl.ImageRectOffset = Vector2.new(col * IconSize, row * IconSize)
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NoxenDexStudio"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.IgnoreGuiInset = false
+local okP = pcall(function() ScreenGui.Parent = (gethui and gethui()) or CoreGui end)
+if not okP then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+local DOCK_W = 304
+local isDocked = true
+local isOpen = true
+
+local Root = Instance.new("Frame")
+Root.Name = "NoxenDexRoot"
+Root.Size = UDim2.new(0, DOCK_W, 1, 0)
+Root.Position = UDim2.new(1, 20, 0, 0)
+Root.BackgroundColor3 = Studio.PanelBg
+Root.BackgroundTransparency = 0.04
+Root.BorderSizePixel = 0
+Root.ClipsDescendants = true
+Root.Parent = ScreenGui
+Instance.new("UICorner", Root).CornerRadius = UDim.new(0, 10)
+local rootStroke = Instance.new("UIStroke")
+rootStroke.Color = Studio.Border
+rootStroke.Thickness = 1
+rootStroke.Parent = Root
+
+local RealNoxenLogo = nil
+pcall(function()
+    local gca = getcustomasset or getsynasset
+    if gca and isfile and isfile("noxen_site_logo.png") then
+        RealNoxenLogo = gca("noxen_site_logo.png")
+    end
+end)
+
+task.spawn(function()
+    pcall(function()
+        local gca = getcustomasset or getsynasset
+        local wf = writefile
+        local isf = isfile
+        local req = (syn and syn.request) or http_request or request or (fluxus and fluxus.request) or (http and http.request)
+        if gca then
+            if isf and isf("noxen_site_logo.png") then
+                RealNoxenLogo = gca("noxen_site_logo.png")
+            elseif req and wf then
+                local r = req({ Url = "https://noxenauth.cloud/assets/logo.png", Method = "GET" })
+                if r and r.Body and #r.Body > 100 then
+                    wf("noxen_site_logo.png", r.Body)
+                    RealNoxenLogo = gca("noxen_site_logo.png")
+                end
+            end
+        end
+    end)
+
+    local Splash = Instance.new("Frame")
+    Splash.Size = UDim2.new(1, 0, 1, 80)
+    Splash.Position = UDim2.new(0, 0, 0, -80)
+    Splash.BackgroundColor3 = Color3.fromRGB(6, 7, 11)
+    Splash.BackgroundTransparency = 1
+    Splash.BorderSizePixel = 0
+    Splash.ZIndex = 100
+    Splash.Parent = ScreenGui
+
+    local Center = Instance.new("Frame")
+    Center.Size = UDim2.new(0, 340, 0, 190)
+    Center.Position = UDim2.new(0.5, -170, 0.5, -80)
+    Center.BackgroundTransparency = 1
+    Center.ZIndex = 101
+    Center.Parent = Splash
+
+    local LogoImg
+    if RealNoxenLogo then
+        LogoImg = Instance.new("ImageLabel")
+        LogoImg.Size = UDim2.new(0, 56, 0, 56)
+        LogoImg.Position = UDim2.new(0.5, -28, 0, 8)
+        LogoImg.BackgroundTransparency = 1
+        LogoImg.Image = RealNoxenLogo
+        LogoImg.ImageTransparency = 1
+        LogoImg.ScaleType = Enum.ScaleType.Fit
+        LogoImg.ZIndex = 102
+        LogoImg.Parent = Center
+    else
+        LogoImg = Instance.new("TextLabel")
+        LogoImg.Size = UDim2.new(0, 56, 0, 56)
+        LogoImg.Position = UDim2.new(0.5, -28, 0, 8)
+        LogoImg.BackgroundTransparency = 1
+        LogoImg.Font = Enum.Font.GothamBlack
+        LogoImg.TextSize = 38
+        LogoImg.TextColor3 = Color3.fromRGB(255, 255, 255)
+        LogoImg.TextTransparency = 1
+        LogoImg.Text = "N"
+        LogoImg.ZIndex = 102
+        LogoImg.Parent = Center
+    end
+
+    local TitleLbl = Instance.new("TextLabel")
+    TitleLbl.Size = UDim2.new(1, 0, 0, 26)
+    TitleLbl.Position = UDim2.new(0, 0, 0, 74)
+    TitleLbl.BackgroundTransparency = 1
+    TitleLbl.Font = Enum.Font.GothamBlack
+    TitleLbl.TextSize = 20
+    TitleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TitleLbl.TextTransparency = 1
+    TitleLbl.Text = "NOXEN  DEX"
+    TitleLbl.ZIndex = 102
+    TitleLbl.Parent = Center
+
+    local StatusLbl = Instance.new("TextLabel")
+    StatusLbl.Size = UDim2.new(1, 0, 0, 16)
+    StatusLbl.Position = UDim2.new(0, 0, 0, 104)
+    StatusLbl.BackgroundTransparency = 1
+    StatusLbl.Font = Enum.Font.GothamMedium
+    StatusLbl.TextSize = 12
+    StatusLbl.TextColor3 = Color3.fromRGB(142, 150, 174)
+    StatusLbl.TextTransparency = 1
+    StatusLbl.Text = "Loading Explorer & Studio Icons..."
+    StatusLbl.ZIndex = 102
+    StatusLbl.Parent = Center
+
+    local BarBg = Instance.new("Frame")
+    BarBg.Size = UDim2.new(0, 240, 0, 4)
+    BarBg.Position = UDim2.new(0.5, -120, 0, 138)
+    BarBg.BackgroundColor3 = Color3.fromRGB(26, 29, 40)
+    BarBg.BackgroundTransparency = 1
+    BarBg.BorderSizePixel = 0
+    BarBg.ZIndex = 102
+    BarBg.Parent = Center
+    Instance.new("UICorner", BarBg).CornerRadius = UDim.new(1, 0)
+
+    local BarFill = Instance.new("Frame")
+    BarFill.Size = UDim2.new(0, 0, 1, 0)
+    BarFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    BarFill.BackgroundTransparency = 1
+    BarFill.BorderSizePixel = 0
+    BarFill.ZIndex = 103
+    BarFill.Parent = BarBg
+    Instance.new("UICorner", BarFill).CornerRadius = UDim.new(1, 0)
+
+    local tiIn = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    TweenService:Create(Splash, tiIn, { BackgroundTransparency = 0.08 }):Play()
+    TweenService:Create(Center, tiIn, { Position = UDim2.new(0.5, -170, 0.5, -95) }):Play()
+    if LogoImg:IsA("ImageLabel") then
+        TweenService:Create(LogoImg, tiIn, { ImageTransparency = 0 }):Play()
+    else
+        TweenService:Create(LogoImg, tiIn, { TextTransparency = 0 }):Play()
+    end
+    TweenService:Create(TitleLbl, tiIn, { TextTransparency = 0 }):Play()
+    TweenService:Create(StatusLbl, tiIn, { TextTransparency = 0 }):Play()
+    TweenService:Create(BarBg, tiIn, { BackgroundTransparency = 0 }):Play()
+    TweenService:Create(BarFill, tiIn, { BackgroundTransparency = 0 }):Play()
+
+    task.wait(0.4)
+    TweenService:Create(BarFill, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(0.55, 0, 1, 0) }):Play()
+    task.wait(0.75)
+    StatusLbl.Text = "Initializing ReflectionService..."
+    TweenService:Create(BarFill, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, 1, 0) }):Play()
+    task.wait(0.78)
+    StatusLbl.Text = "Ready!"
+    task.wait(0.32)
+
+    local tiOut = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    TweenService:Create(Splash, tiOut, { BackgroundTransparency = 1 }):Play()
+    if LogoImg:IsA("ImageLabel") then
+        TweenService:Create(LogoImg, tiOut, { ImageTransparency = 1 }):Play()
+    else
+        TweenService:Create(LogoImg, tiOut, { TextTransparency = 1 }):Play()
+    end
+    TweenService:Create(TitleLbl, tiOut, { TextTransparency = 1 }):Play()
+    TweenService:Create(StatusLbl, tiOut, { TextTransparency = 1 }):Play()
+    TweenService:Create(BarBg, tiOut, { BackgroundTransparency = 1 }):Play()
+    TweenService:Create(BarFill, tiOut, { BackgroundTransparency = 1 }):Play()
+    TweenService:Create(Root, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(1, -DOCK_W, 0, 0)
+    }):Play()
+    task.wait(0.32)
+    if Splash and Splash.Parent then Splash:Destroy() end
+end)
+
+local EdgeBtn = Instance.new("TextButton")
+EdgeBtn.Size = UDim2.new(0, 24, 0, 86)
+EdgeBtn.Position = UDim2.new(0, -24, 0.5, -43)
+EdgeBtn.BackgroundColor3 = Studio.BarBg
+EdgeBtn.BackgroundTransparency = 0.08
+EdgeBtn.BorderSizePixel = 0
+EdgeBtn.Text = ""
+EdgeBtn.AutoButtonColor = false
+EdgeBtn.Visible = false
+EdgeBtn.Parent = Root
+local ebC = Instance.new("UICorner", EdgeBtn)
+ebC.CornerRadius = UDim.new(0, 6)
+local ebS = Instance.new("UIStroke", EdgeBtn)
+ebS.Color = Studio.Border
+ebS.Thickness = 1
+local EdgeLbl = Instance.new("TextLabel")
+EdgeLbl.Size = UDim2.new(0, 54, 0, 18)
+EdgeLbl.Position = UDim2.new(0.5, -27, 0, 38)
+EdgeLbl.BackgroundTransparency = 1
+EdgeLbl.Font = Enum.Font.GothamBold
+EdgeLbl.TextSize = 11
+EdgeLbl.TextColor3 = Studio.Text
+EdgeLbl.TextXAlignment = Enum.TextXAlignment.Center
+EdgeLbl.Rotation = -90
+EdgeLbl.Text = "Noxen"
+EdgeLbl.Parent = EdgeBtn
+local EdgeIcon = Instance.new("ImageLabel")
+EdgeIcon.Size = UDim2.new(0, 11, 0, 11)
+EdgeIcon.Position = UDim2.new(0.5, -5.5, 0, 8)
+EdgeIcon.BackgroundTransparency = 1
+EdgeIcon.Image = "rbxassetid://10709790948"
+EdgeIcon.ImageColor3 = Studio.Text
+EdgeIcon.Rotation = -90
+EdgeIcon.Parent = EdgeBtn
+
+local ExpTitleBar = Instance.new("Frame")
+ExpTitleBar.Size = UDim2.new(1, 0, 0, 26)
+ExpTitleBar.BackgroundTransparency = 1
+ExpTitleBar.BorderSizePixel = 0
+ExpTitleBar.Parent = Root
+
+local ExpLogo = Instance.new("ImageLabel")
+ExpLogo.Size = UDim2.new(0, 16, 0, 16)
+ExpLogo.Position = UDim2.new(0, 8, 0.5, -8)
+ExpLogo.BackgroundTransparency = 1
+ExpLogo.ScaleType = Enum.ScaleType.Fit
+ExpLogo.Image = RealNoxenLogo or ""
+ExpLogo.Visible = (RealNoxenLogo ~= nil)
+ExpLogo.ZIndex = 10
+ExpLogo.Parent = ExpTitleBar
+
+local ExpTitle = Instance.new("TextLabel")
+ExpTitle.Size = UDim2.new(1, RealNoxenLogo and -156 or -136, 1, 0)
+ExpTitle.Position = UDim2.new(0, RealNoxenLogo and 28 or 8, 0, 0)
+ExpTitle.BackgroundTransparency = 1
+ExpTitle.Font = Enum.Font.GothamMedium
+ExpTitle.TextSize = 12.5
+ExpTitle.TextColor3 = Studio.Text
+ExpTitle.TextXAlignment = Enum.TextXAlignment.Left
+ExpTitle.TextTruncate = Enum.TextTruncate.AtEnd
+ExpTitle.Text = "Explorer"
+ExpTitle.Parent = ExpTitleBar
+
+local DockBtn = Instance.new("TextButton")
+DockBtn.Size = UDim2.new(0, 22, 0, 22)
+DockBtn.Position = UDim2.new(1, -48, 0.5, -11)
+DockBtn.BackgroundTransparency = 1
+DockBtn.Text = ""
+DockBtn.AutoButtonColor = false
+DockBtn.Parent = ExpTitleBar
+local dockIcon = Instance.new("ImageLabel")
+dockIcon.Size = UDim2.new(0, 13, 0, 13)
+dockIcon.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+dockIcon.BackgroundTransparency = 1
+dockIcon.Image = "rbxassetid://10734896206"
+dockIcon.ImageColor3 = Studio.SubText
+dockIcon.Parent = DockBtn
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 22, 0, 22)
+CloseBtn.Position = UDim2.new(1, -24, 0.5, -11)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = ""
+CloseBtn.AutoButtonColor = false
+CloseBtn.Parent = ExpTitleBar
+local closeIcon = Instance.new("ImageLabel")
+closeIcon.Size = UDim2.new(0, 13, 0, 13)
+closeIcon.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+closeIcon.BackgroundTransparency = 1
+closeIcon.Image = "rbxassetid://10747384394"
+closeIcon.ImageColor3 = Studio.SubText
+closeIcon.Parent = CloseBtn
+
+local function AddIconHover(btn, ic, hoverCol)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(ic, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageColor3 = hoverCol }):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(ic, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageColor3 = Studio.SubText }):Play()
+    end)
+end
+AddIconHover(DockBtn, dockIcon, Studio.Text)
+AddIconHover(CloseBtn, closeIcon, Color3.fromRGB(245, 98, 112))
+
+local MiniPill = Instance.new("TextButton")
+MiniPill.Size = UDim2.new(0, RealNoxenLogo and 58 or 92, 0, 30)
+MiniPill.Position = UDim2.new(1, RealNoxenLogo and -70 or -104, 1, -44)
+MiniPill.BackgroundColor3 = Studio.BarBg
+MiniPill.BackgroundTransparency = 0.08
+MiniPill.BorderSizePixel = 0
+MiniPill.Text = ""
+MiniPill.AutoButtonColor = false
+MiniPill.Visible = false
+MiniPill.ZIndex = 45
+MiniPill.Parent = ScreenGui
+Instance.new("UICorner", MiniPill).CornerRadius = UDim.new(0, 8)
+local mpS = Instance.new("UIStroke", MiniPill)
+mpS.Color = Studio.Border
+mpS.Thickness = 1
+
+local mpLogo = Instance.new("ImageLabel")
+mpLogo.Size = UDim2.new(0, 18, 0, 18)
+mpLogo.Position = UDim2.new(0, 10, 0.5, -9)
+mpLogo.BackgroundTransparency = 1
+mpLogo.ScaleType = Enum.ScaleType.Fit
+mpLogo.Image = RealNoxenLogo or ""
+mpLogo.Visible = (RealNoxenLogo ~= nil)
+mpLogo.ZIndex = 46
+mpLogo.Parent = MiniPill
+
+local mpLbl = Instance.new("TextLabel")
+mpLbl.Size = UDim2.new(1, -28, 1, 0)
+mpLbl.Position = UDim2.new(0, 10, 0, 0)
+mpLbl.BackgroundTransparency = 1
+mpLbl.Font = Enum.Font.GothamBold
+mpLbl.TextSize = 12
+mpLbl.TextColor3 = Studio.Text
+mpLbl.TextXAlignment = Enum.TextXAlignment.Left
+mpLbl.Text = "Noxen"
+mpLbl.Visible = (RealNoxenLogo == nil)
+mpLbl.Parent = MiniPill
+
+local mpArrow = Instance.new("ImageLabel")
+mpArrow.Size = UDim2.new(0, 12, 0, 12)
+mpArrow.Position = UDim2.new(1, -20, 0.5, -6)
+mpArrow.BackgroundTransparency = 1
+mpArrow.Image = "rbxassetid://10709790948"
+mpArrow.ImageColor3 = Studio.Text
+mpArrow.Rotation = 180
+mpArrow.Parent = MiniPill
+
+local savedFloatPos = nil
+local isMinimized = false
+local dockSide = "right"
+
+local function MinimizeDex()
+    if isMinimized then return end
+    isMinimized = true
+    if not isDocked then savedFloatPos = Root.Position end
+    local hidePos = (dockSide == "left") and UDim2.new(0, -DOCK_W - 10, 0, 0) or UDim2.new(1, 10, 0, 0)
+    TweenService:Create(Root, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = hidePos }):Play()
+    if propDetached and PropPanel then
+        TweenService:Create(PropPanel, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = hidePos }):Play()
+    end
+    task.delay(0.25, function()
+        if isMinimized then
+            Root.Visible = false
+            if propDetached and PropPanel then PropPanel.Visible = false end
+            MiniPill.Position = (dockSide == "left") and UDim2.new(0, 12, 1, -44) or UDim2.new(1, -104, 1, -44)
+            MiniPill.Visible = true
+        end
+    end)
+end
+
+local function RestoreDex()
+    if not isMinimized then return end
+    isMinimized = false
+    MiniPill.Visible = false
+    Root.Visible = true
+    if propDetached and PropPanel then PropPanel.Visible = true end
+    local targetPos
+    if isDocked then
+        targetPos = (dockSide == "left") and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -DOCK_W, 0, 0)
+    else
+        targetPos = savedFloatPos or UDim2.new(1, -(DOCK_W + 24), 0.5, -270)
+    end
+    TweenService:Create(Root, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = targetPos }):Play()
+end
+
+DockBtn.MouseButton1Click:Connect(MinimizeDex)
+MiniPill.MouseButton1Click:Connect(RestoreDex)
+local DockPreview = Instance.new("Frame")
+DockPreview.BackgroundColor3 = Color3.fromRGB(11, 90, 175)
+DockPreview.BackgroundTransparency = 1
+DockPreview.BorderSizePixel = 0
+DockPreview.Visible = false
+DockPreview.ZIndex = 40
+DockPreview.Parent = ScreenGui
+Instance.new("UICorner", DockPreview).CornerRadius = UDim.new(0, 4)
+local dpStroke = Instance.new("UIStroke", DockPreview)
+dpStroke.Color = Color3.fromRGB(70, 165, 255)
+dpStroke.Thickness = 2
+dpStroke.Transparency = 1
+
+local dockPrevShown = false
+local function ShowDockPreview(sz, pos)
+    DockPreview.Size = sz
+    DockPreview.Position = pos
+    if not dockPrevShown then
+        dockPrevShown = true
+        DockPreview.Visible = true
+        DockPreview.BackgroundTransparency = 1
+        dpStroke.Transparency = 1
+        TweenService:Create(DockPreview, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.72 }):Play()
+        TweenService:Create(dpStroke, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 0.25 }):Play()
+    end
+end
+local function HideDockPreview()
+    if not dockPrevShown then return end
+    dockPrevShown = false
+    local tw = TweenService:Create(DockPreview, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 })
+    TweenService:Create(dpStroke, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
+    tw:Play()
+    tw.Completed:Once(function()
+        if not dockPrevShown then DockPreview.Visible = false end
+    end)
+end
+
+local ResizeGrip, PropPanel, ppStroke, ExpSearchWrap, ExpScroll, DockPropPanel, SplitGrip
+local propDetached = false
+local propOnTop = false
+local splitRatio = 0.5
+local pendingPropOnTop = false
+local function SnapDock(side)
+    isDocked = true
+    isOpen = true
+    dockSide = side
+    local targetPos = (side == "left") and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -DOCK_W, 0, 0)
+    TweenService:Create(Root, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0, DOCK_W, 1, 0),
+        Position = targetPos
+    }):Play()
+    if propDetached and DockPropPanel then
+        DockPropPanel(pendingPropOnTop)
+    end
+    if side == "left" then
+        EdgeBtn.Position = UDim2.new(1, 0, 0.5, -43)
+        EdgeLbl.Rotation = 90
+        EdgeIcon.Rotation = 90
+        if ResizeGrip then ResizeGrip.Position = UDim2.new(1, -5, 0, 0) end
+    else
+        EdgeBtn.Position = UDim2.new(0, -24, 0.5, -43)
+        EdgeLbl.Rotation = -90
+        EdgeIcon.Rotation = -90
+        if ResizeGrip then ResizeGrip.Position = UDim2.new(0, 0, 0, 0) end
+    end
+end
+
+EdgeBtn.MouseButton1Click:Connect(function()
+    if not isDocked then
+        SnapDock(dockSide)
+        return
+    end
+    isOpen = not isOpen
+    local targetPos
+    if dockSide == "left" then
+        EdgeIcon.Rotation = isOpen and 90 or -90
+        targetPos = isOpen and UDim2.new(0, 0, 0, 0) or UDim2.new(0, -DOCK_W, 0, 0)
+    else
+        EdgeIcon.Rotation = isOpen and -90 or 90
+        targetPos = isOpen and UDim2.new(1, -DOCK_W, 0, 0) or UDim2.new(1, 0, 0, 0)
+    end
+    TweenService:Create(Root, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = targetPos }):Play()
+end)
+
+local dragging, dragMoved, dragStart, startPos, pendingDock = false, false, nil, nil, nil
+ExpTitleBar.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragMoved = false
+        pendingDock = nil
+        Root.ZIndex = 10
+        if propDetached and PropPanel then PropPanel.ZIndex = 5 end
+        dragStart = inp.Position
+        local cam = workspace.CurrentCamera
+        local vw = cam and cam.ViewportSize.X or 1280
+        local vh = cam and cam.ViewportSize.Y or 720
+        local abs = ExpTitleBar.AbsolutePosition
+        local sx = math.clamp(abs.X, 0, math.max(0, vw - DOCK_W))
+        local sy = math.clamp(abs.Y, 0, math.max(0, vh - 80))
+        startPos = UDim2.new(0, sx, 0, sy)
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local d = inp.Position - dragStart
+        if not dragMoved and d.Magnitude < 6 then return end
+        dragMoved = true
+        if isDocked then
+            local curExpH = math.clamp(math.floor(Root.AbsoluteSize.Y * (propDetached and 1 or (propOnTop and (1 - splitRatio) or splitRatio))), 180, 720)
+            isDocked = false
+            if not propDetached and PropPanel then
+                propDetached = true
+                ppStroke.Enabled = true
+                local edgeX = (dockSide == "left") and UDim2.new(0, 0, splitRatio, 0) or UDim2.new(1, -DOCK_W, splitRatio, 0)
+                local targetFullPos = (dockSide == "left") and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -DOCK_W, 0, 0)
+                PropPanel.Parent = ScreenGui
+                PropPanel.Size = UDim2.new(0, DOCK_W, 1 - splitRatio, 0)
+                PropPanel.Position = edgeX
+                TweenService:Create(PropPanel, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                    Size = UDim2.new(0, DOCK_W, 1, 0),
+                    Position = targetFullPos
+                }):Play()
+                ExpTitleBar.Position = UDim2.new(0, 0, 0, 0)
+                if ExpSearchWrap then ExpSearchWrap.Position = UDim2.new(0, 0, 0, 26) end
+                if ExpScroll then
+                    ExpScroll.Position = UDim2.new(0, 0, 0, 50)
+                    ExpScroll.Size = UDim2.new(1, 0, 1, -50)
+                end
+                propOnTop = false
+            end
+            Root.Size = UDim2.new(0, DOCK_W, 0, curExpH)
+            if ResizeGrip then ResizeGrip.Position = UDim2.new(0, 0, 0, 0) end
+        end
+        local cam = workspace.CurrentCamera
+        local vw = cam and cam.ViewportSize.X or 1280
+        local vh = cam and cam.ViewportSize.Y or 720
+        local nx = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vw - DOCK_W))
+        local ny = math.clamp(startPos.Y.Offset + d.Y, 40, math.max(40, vh - 60))
+        Root.Position = UDim2.new(0, nx, 0, ny)
+        local mx, my = inp.Position.X, inp.Position.Y
+        local onBot = my >= vh * 0.5
+        if mx <= 64 then
+            pendingDock = "left"
+            pendingPropOnTop = onBot
+            if propDetached and PropPanel and PropPanel.Parent == ScreenGui then
+                local expR = math.clamp(Root.AbsoluteSize.Y / math.max(100, vh - 40), 0.2, 0.8)
+                splitRatio = onBot and (1 - expR) or expR
+                local pPos = onBot and UDim2.new(0, 0, 0, 0) or UDim2.new(0, 0, splitRatio, 0)
+                local pSz = onBot and UDim2.new(0, DOCK_W, splitRatio, 0) or UDim2.new(0, DOCK_W, 1 - splitRatio, 0)
+                local pvPos = onBot and UDim2.new(0, 0, splitRatio, 0) or UDim2.new(0, 0, 0, 0)
+                local pvSz = onBot and UDim2.new(0, DOCK_W, 1 - splitRatio, 0) or UDim2.new(0, DOCK_W, splitRatio, 0)
+                TweenService:Create(PropPanel, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = pSz, Position = pPos }):Play()
+                ShowDockPreview(pvSz, pvPos)
+            else
+                ShowDockPreview(UDim2.new(0, DOCK_W, 1, 0), UDim2.new(0, 0, 0, 0))
+            end
+        elseif mx >= vw - 64 then
+            pendingDock = "right"
+            pendingPropOnTop = onBot
+            if propDetached and PropPanel and PropPanel.Parent == ScreenGui then
+                local expR = math.clamp(Root.AbsoluteSize.Y / math.max(100, vh - 40), 0.2, 0.8)
+                splitRatio = onBot and (1 - expR) or expR
+                local pPos = onBot and UDim2.new(1, -DOCK_W, 0, 0) or UDim2.new(1, -DOCK_W, splitRatio, 0)
+                local pSz = onBot and UDim2.new(0, DOCK_W, splitRatio, 0) or UDim2.new(0, DOCK_W, 1 - splitRatio, 0)
+                local pvPos = onBot and UDim2.new(1, -DOCK_W, splitRatio, 0) or UDim2.new(1, -DOCK_W, 0, 0)
+                local pvSz = onBot and UDim2.new(0, DOCK_W, 1 - splitRatio, 0) or UDim2.new(0, DOCK_W, splitRatio, 0)
+                TweenService:Create(PropPanel, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = pSz, Position = pPos }):Play()
+                ShowDockPreview(pvSz, pvPos)
+            else
+                ShowDockPreview(UDim2.new(0, DOCK_W, 1, 0), UDim2.new(1, -DOCK_W, 0, 0))
+            end
+        else
+            if pendingDock and propDetached and PropPanel and PropPanel.Parent == ScreenGui then
+                local backPos = (dockSide == "left") and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -DOCK_W, 0, 0)
+                TweenService:Create(PropPanel, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                    Size = UDim2.new(0, DOCK_W, 1, 0),
+                    Position = backPos
+                }):Play()
+            end
+            pendingDock = nil
+            HideDockPreview()
+        end
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if dragging and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+        dragging = false
+        HideDockPreview()
+        if pendingDock then
+            SnapDock(pendingDock)
+            pendingDock = nil
+        end
+    end
+end))
+
+ExpSearchWrap = Instance.new("Frame")
+ExpSearchWrap.Size = UDim2.new(1, 0, 0, 24)
+ExpSearchWrap.Position = UDim2.new(0, 0, 0, 24)
+ExpSearchWrap.BackgroundColor3 = Studio.InputBg
+ExpSearchWrap.BorderSizePixel = 0
+ExpSearchWrap.Parent = Root
+local esLine = Instance.new("Frame", ExpSearchWrap)
+esLine.Size = UDim2.new(1, 0, 0, 1)
+esLine.Position = UDim2.new(0, 0, 1, -1)
+esLine.BackgroundColor3 = Studio.Border
+esLine.BorderSizePixel = 0
+
+local ExpSearch = Instance.new("TextBox")
+ExpSearch.Size = UDim2.new(1, -28, 1, 0)
+ExpSearch.Position = UDim2.new(0, 8, 0, 0)
+ExpSearch.BackgroundTransparency = 1
+ExpSearch.Font = Enum.Font.SourceSans
+ExpSearch.TextSize = 14
+ExpSearch.TextColor3 = Studio.Text
+ExpSearch.PlaceholderText = "Search workspace"
+ExpSearch.PlaceholderColor3 = Studio.SubText
+ExpSearch.Text = ""
+ExpSearch.ClearTextOnFocus = false
+ExpSearch.TextXAlignment = Enum.TextXAlignment.Left
+ExpSearch.Parent = ExpSearchWrap
+
+ExpScroll = Instance.new("ScrollingFrame")
+ExpScroll.Size = UDim2.new(1, 0, 0.5, -48)
+ExpScroll.Position = UDim2.new(0, 0, 0, 48)
+ExpScroll.BackgroundTransparency = 1
+ExpScroll.BorderSizePixel = 0
+ExpScroll.ScrollBarThickness = 6
+ExpScroll.ScrollBarImageColor3 = Color3.fromRGB(90, 90, 100)
+ExpScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+ExpScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ExpScroll.Parent = Root
+local expLayout = Instance.new("UIListLayout")
+expLayout.SortOrder = Enum.SortOrder.LayoutOrder
+expLayout.Padding = UDim.new(0, 0)
+expLayout.Parent = ExpScroll
+
+ResizeGrip = Instance.new("TextButton")
+ResizeGrip.Size = UDim2.new(0, 5, 1, 0)
+ResizeGrip.Position = UDim2.new(0, 0, 0, 0)
+ResizeGrip.BackgroundColor3 = Color3.fromRGB(130, 134, 148)
+ResizeGrip.BackgroundTransparency = 1
+ResizeGrip.BorderSizePixel = 0
+ResizeGrip.Text = ""
+ResizeGrip.AutoButtonColor = false
+ResizeGrip.ZIndex = 38
+ResizeGrip.Parent = Root
+local resizing, resStartX, resStartW, resStartRight = false, 0, DOCK_W, 0
+local function TweenGrip(tr)
+    TweenService:Create(ResizeGrip, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        BackgroundTransparency = tr
+    }):Play()
+end
+ResizeGrip.MouseEnter:Connect(function()
+    if not resizing then TweenGrip(0.55) end
+end)
+ResizeGrip.MouseLeave:Connect(function()
+    if not resizing then TweenGrip(1) end
+end)
+ResizeGrip.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        resizing = true
+        TweenGrip(0.35)
+        resStartX = inp.Position.X
+        resStartW = Root.AbsoluteSize.X
+        resStartRight = Root.AbsolutePosition.X + Root.AbsoluteSize.X
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if resizing and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local dx = inp.Position.X - resStartX
+        local isLeftEdge = (not isDocked) or (dockSide ~= "left")
+        local newW = isLeftEdge and (resStartW - dx) or (resStartW + dx)
+        local cam = workspace.CurrentCamera
+        local maxW = (cam and math.max(300, math.floor(cam.ViewportSize.X) - 80)) or 1800
+        DOCK_W = math.clamp(math.floor(newW), 220, maxW)
+        if isDocked then
+            Root.Size = UDim2.new(0, DOCK_W, 1, 0)
+            if isOpen then
+                Root.Position = (dockSide == "left") and UDim2.new(0, 0, 0, 0) or UDim2.new(1, -DOCK_W, 0, 0)
+            end
+        else
+            Root.Size = UDim2.new(0, DOCK_W, 0, Root.AbsoluteSize.Y)
+            Root.Position = UDim2.new(0, math.max(0, resStartRight - DOCK_W), 0, Root.AbsolutePosition.Y)
+        end
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        resizing = false
+        TweenGrip(1)
+    end
+end))
+
+PropPanel = Instance.new("Frame")
+PropPanel.Name = "PropPanel"
+PropPanel.Size = UDim2.new(1, 0, 0.5, 0)
+PropPanel.Position = UDim2.new(0, 0, 0.5, 0)
+PropPanel.BackgroundColor3 = Studio.PanelBg
+PropPanel.BackgroundTransparency = 0.04
+PropPanel.BorderSizePixel = 0
+PropPanel.ClipsDescendants = true
+PropPanel.Parent = Root
+Instance.new("UICorner", PropPanel).CornerRadius = UDim.new(0, 10)
+ppStroke = Instance.new("UIStroke", PropPanel)
+ppStroke.Color = Studio.Border
+ppStroke.Thickness = 1
+ppStroke.Enabled = false
+
+local PropTitleBar = Instance.new("Frame")
+PropTitleBar.Size = UDim2.new(1, 0, 0, 24)
+PropTitleBar.Position = UDim2.new(0, 0, 0, 0)
+PropTitleBar.BackgroundTransparency = 1
+PropTitleBar.BorderSizePixel = 0
+PropTitleBar.Parent = PropPanel
+local ptTop = Instance.new("Frame", PropTitleBar)
+ptTop.Size = UDim2.new(1, 0, 0, 1)
+ptTop.BackgroundColor3 = Studio.Border
+ptTop.BorderSizePixel = 0
+ptTop.Visible = false
+
+local PropHeader = Instance.new("TextLabel")
+PropHeader.Size = UDim2.new(1, -36, 1, 0)
+PropHeader.Position = UDim2.new(0, 8, 0, 0)
+PropHeader.BackgroundTransparency = 1
+PropHeader.Font = Enum.Font.SourceSansSemibold
+PropHeader.TextSize = 14
+PropHeader.TextColor3 = Studio.Text
+PropHeader.TextXAlignment = Enum.TextXAlignment.Left
+PropHeader.TextTruncate = Enum.TextTruncate.AtEnd
+PropHeader.Text = "Properties"
+PropHeader.Parent = PropTitleBar
+
+local PropDockBtn = Instance.new("TextButton")
+PropDockBtn.Size = UDim2.new(0, 22, 0, 20)
+PropDockBtn.Position = UDim2.new(1, -24, 0.5, -10)
+PropDockBtn.BackgroundTransparency = 1
+PropDockBtn.Text = ""
+PropDockBtn.AutoButtonColor = false
+PropDockBtn.Parent = PropTitleBar
+local pdIc = Instance.new("ImageLabel")
+pdIc.Size = UDim2.new(0, 12, 0, 12)
+pdIc.Position = UDim2.new(0.5, -6, 0.5, -6)
+pdIc.BackgroundTransparency = 1
+pdIc.Image = "rbxassetid://10734896206"
+pdIc.ImageColor3 = Studio.SubText
+pdIc.Parent = PropDockBtn
+
+DockPropPanel = function(onTop)
+    if onTop ~= nil then propOnTop = onTop end
+    propDetached = false
+    ppStroke.Enabled = false
+    PropPanel.Parent = Root
+    local ti = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    if propOnTop then
+        if SplitGrip then SplitGrip.Position = UDim2.new(0, 0, 1, -5) end
+        PropDockBtn.Visible = false
+        DockBtn.Parent = PropTitleBar
+        CloseBtn.Parent = PropTitleBar
+        TweenService:Create(PropPanel, ti, { Size = UDim2.new(1, 0, splitRatio, 0), Position = UDim2.new(0, 0, 0, 0) }):Play()
+        TweenService:Create(ExpTitleBar, ti, { Position = UDim2.new(0, 0, splitRatio, 0) }):Play()
+        TweenService:Create(ExpSearchWrap, ti, { Position = UDim2.new(0, 0, splitRatio, 26) }):Play()
+        TweenService:Create(ExpScroll, ti, { Position = UDim2.new(0, 0, splitRatio, 50), Size = UDim2.new(1, 0, 1 - splitRatio, -50) }):Play()
+    else
+        if SplitGrip then SplitGrip.Position = UDim2.new(0, 0, 0, 0) end
+        PropDockBtn.Visible = true
+        DockBtn.Parent = ExpTitleBar
+        CloseBtn.Parent = ExpTitleBar
+        TweenService:Create(ExpTitleBar, ti, { Position = UDim2.new(0, 0, 0, 0) }):Play()
+        TweenService:Create(ExpSearchWrap, ti, { Position = UDim2.new(0, 0, 0, 26) }):Play()
+        TweenService:Create(ExpScroll, ti, { Position = UDim2.new(0, 0, 0, 50), Size = UDim2.new(1, 0, splitRatio, -50) }):Play()
+        TweenService:Create(PropPanel, ti, { Size = UDim2.new(1, 0, 1 - splitRatio, 0), Position = UDim2.new(0, 0, splitRatio, 0) }):Play()
+    end
+end
+local function DetachPropPanel(px, py)
+    local curH = math.clamp(math.floor(PropPanel.AbsoluteSize.Y), 180, 650)
+    propDetached = true
+    propOnTop = false
+    PropDockBtn.Visible = true
+    DockBtn.Parent = ExpTitleBar
+    CloseBtn.Parent = ExpTitleBar
+    ppStroke.Enabled = true
+    PropPanel.Parent = ScreenGui
+    PropPanel.Size = UDim2.new(0, DOCK_W, 0, curH)
+    PropPanel.Position = UDim2.new(0, px, 0, py)
+    local ti = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    TweenService:Create(ExpTitleBar, ti, { Position = UDim2.new(0, 0, 0, 0) }):Play()
+    TweenService:Create(ExpSearchWrap, ti, { Position = UDim2.new(0, 0, 0, 26) }):Play()
+    TweenService:Create(ExpScroll, ti, { Position = UDim2.new(0, 0, 0, 50), Size = UDim2.new(1, 0, 1, -50) }):Play()
+end
+
+SplitGrip = Instance.new("TextButton")
+SplitGrip.Size = UDim2.new(1, 0, 0, 5)
+SplitGrip.Position = UDim2.new(0, 0, 0, 0)
+SplitGrip.BackgroundColor3 = Color3.fromRGB(130, 134, 148)
+SplitGrip.BackgroundTransparency = 1
+SplitGrip.BorderSizePixel = 0
+SplitGrip.Text = ""
+SplitGrip.AutoButtonColor = false
+SplitGrip.ZIndex = 38
+SplitGrip.Parent = PropPanel
+local splitResizing = false
+local function TweenSplit(tr)
+    TweenService:Create(SplitGrip, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        BackgroundTransparency = tr
+    }):Play()
+end
+SplitGrip.MouseEnter:Connect(function()
+    if not splitResizing and not propDetached then TweenSplit(0.55) end
+end)
+SplitGrip.MouseLeave:Connect(function()
+    if not splitResizing then TweenSplit(1) end
+end)
+SplitGrip.InputBegan:Connect(function(inp)
+    if not propDetached and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+        splitResizing = true
+        TweenSplit(0.35)
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if splitResizing and not propDetached and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local rPos = Root.AbsolutePosition
+        local rH = math.max(100, Root.AbsoluteSize.Y)
+        splitRatio = math.clamp((inp.Position.Y - rPos.Y) / rH, 0.2, 0.8)
+        if propOnTop then
+            PropPanel.Position = UDim2.new(0, 0, 0, 0)
+            PropPanel.Size = UDim2.new(1, 0, splitRatio, 0)
+            ExpTitleBar.Position = UDim2.new(0, 0, splitRatio, 0)
+            ExpSearchWrap.Position = UDim2.new(0, 0, splitRatio, 26)
+            ExpScroll.Position = UDim2.new(0, 0, splitRatio, 50)
+            ExpScroll.Size = UDim2.new(1, 0, 1 - splitRatio, -50)
+        else
+            ExpTitleBar.Position = UDim2.new(0, 0, 0, 0)
+            ExpSearchWrap.Position = UDim2.new(0, 0, 0, 26)
+            ExpScroll.Position = UDim2.new(0, 0, 0, 50)
+            ExpScroll.Size = UDim2.new(1, 0, splitRatio, -50)
+            PropPanel.Position = UDim2.new(0, 0, splitRatio, 0)
+            PropPanel.Size = UDim2.new(1, 0, 1 - splitRatio, 0)
+        end
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if splitResizing and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+        splitResizing = false
+        TweenSplit(1)
+    end
+end))
+PropDockBtn.MouseButton1Click:Connect(function()
+    if propDetached then
+        DockPropPanel()
+    else
+        local abs = PropPanel.AbsolutePosition
+        DetachPropPanel(math.max(20, abs.X - DOCK_W - 12), math.max(44, abs.Y))
+    end
+end)
+
+local pDrag, pMoved, pStart, pOrigin, pPendingDock = false, false, nil, nil, false
+PropTitleBar.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        pDrag = true
+        pMoved = false
+        pPendingDock = false
+        PropPanel.ZIndex = 10
+        Root.ZIndex = 5
+        pStart = inp.Position
+        local abs = PropPanel.AbsolutePosition
+        pOrigin = Vector2.new(abs.X, abs.Y)
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if pDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local d = inp.Position - pStart
+        if not pMoved and d.Magnitude < 6 then return end
+        pMoved = true
+        local cam = workspace.CurrentCamera
+        local vw = cam and cam.ViewportSize.X or 1280
+        local vh = cam and cam.ViewportSize.Y or 720
+        local nx = math.clamp(pOrigin.X + d.X, 0, math.max(0, vw - DOCK_W))
+        local ny = math.clamp(pOrigin.Y + d.Y, 40, math.max(40, vh - 60))
+        if not propDetached then
+            DetachPropPanel(nx, ny)
+        else
+            PropPanel.Position = UDim2.new(0, nx, 0, ny)
+        end
+        local rPos = Root.AbsolutePosition
+        local rSz = Root.AbsoluteSize
+        local mx, my = inp.Position.X, inp.Position.Y
+        local overRoot = Root.Visible and mx >= rPos.X - 24 and mx <= rPos.X + rSz.X + 24 and my >= rPos.Y - 12 and my <= rPos.Y + rSz.Y + 24
+        if overRoot then
+            local wantTop = my < rPos.Y + rSz.Y * 0.5
+            pPendingDock = wantTop and "top" or "bottom"
+            local propR = math.clamp(PropPanel.AbsoluteSize.Y / math.max(100, rSz.Y), 0.2, 0.8)
+            splitRatio = wantTop and propR or (1 - propR)
+            local ti = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            if wantTop then
+                TweenService:Create(ExpTitleBar, ti, { Position = UDim2.new(0, 0, splitRatio, 0) }):Play()
+                TweenService:Create(ExpSearchWrap, ti, { Position = UDim2.new(0, 0, splitRatio, 26) }):Play()
+                TweenService:Create(ExpScroll, ti, { Position = UDim2.new(0, 0, splitRatio, 50), Size = UDim2.new(1, 0, 1 - splitRatio, -50) }):Play()
+                ShowDockPreview(UDim2.new(0, rSz.X, 0, rSz.Y * splitRatio), UDim2.new(0, rPos.X, 0, rPos.Y))
+            else
+                TweenService:Create(ExpTitleBar, ti, { Position = UDim2.new(0, 0, 0, 0) }):Play()
+                TweenService:Create(ExpSearchWrap, ti, { Position = UDim2.new(0, 0, 0, 26) }):Play()
+                TweenService:Create(ExpScroll, ti, { Position = UDim2.new(0, 0, 0, 50), Size = UDim2.new(1, 0, splitRatio, -50) }):Play()
+                ShowDockPreview(UDim2.new(0, rSz.X, 0, rSz.Y * (1 - splitRatio)), UDim2.new(0, rPos.X, 0, rPos.Y + rSz.Y * splitRatio))
+            end
+        else
+            if pPendingDock then
+                pPendingDock = false
+                local ti = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                TweenService:Create(ExpTitleBar, ti, { Position = UDim2.new(0, 0, 0, 0) }):Play()
+                TweenService:Create(ExpSearchWrap, ti, { Position = UDim2.new(0, 0, 0, 26) }):Play()
+                TweenService:Create(ExpScroll, ti, { Position = UDim2.new(0, 0, 0, 50), Size = UDim2.new(1, 0, 1, -50) }):Play()
+            end
+            HideDockPreview()
+        end
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if pDrag and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+        pDrag = false
+        HideDockPreview()
+        if pPendingDock then
+            local wantTop = (pPendingDock == "top")
+            pPendingDock = false
+            DockPropPanel(wantTop)
+        end
+    end
+end))
+
+local function AddWindowResizers(panel, canResizeFn)
+    local function makeEdge(sz, pos, mode, z)
+        local grip = Instance.new("TextButton")
+        grip.Size = sz
+        grip.Position = pos
+        grip.BackgroundColor3 = Color3.fromRGB(130, 134, 148)
+        grip.BackgroundTransparency = 1
+        grip.BorderSizePixel = 0
+        grip.Text = ""
+        grip.AutoButtonColor = false
+        grip.ZIndex = z or 35
+        grip.Parent = panel
+        local active, sPos, sSz, sOrigin = false, nil, nil, nil
+        local function tw(tr)
+            TweenService:Create(grip, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = tr }):Play()
+        end
+        grip.MouseEnter:Connect(function() if canResizeFn() and not active then tw(0.55) end end)
+        grip.MouseLeave:Connect(function() if not active then tw(1) end end)
+        grip.InputBegan:Connect(function(inp)
+            if canResizeFn() and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                active = true
+                tw(0.3)
+                sPos = inp.Position
+                sSz = panel.AbsoluteSize
+                sOrigin = Vector2.new(panel.AbsolutePosition.X, panel.AbsolutePosition.Y)
+            end
+        end)
+        local hasL = (mode == "left" or mode == "tl" or mode == "bl")
+        local hasR = (mode == "right" or mode == "tr" or mode == "br")
+        local hasT = (mode == "top" or mode == "tl" or mode == "tr")
+        local hasB = (mode == "bottom" or mode == "bl" or mode == "br")
+        Track(UserInputService.InputChanged:Connect(function(inp)
+            if active and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+                local d = inp.Position - sPos
+                local cam = workspace.CurrentCamera
+                local vw = cam and math.floor(cam.ViewportSize.X) or 1920
+                local vh = cam and math.floor(cam.ViewportSize.Y) or 1080
+                local nw = math.floor(sSz.X)
+                local nh = math.floor(sSz.Y)
+                local nx = math.floor(sOrigin.X)
+                local ny = math.floor(sOrigin.Y)
+                if hasR then
+                    nw = math.clamp(math.floor(sSz.X + d.X), 220, vw)
+                elseif hasL then
+                    nw = math.clamp(math.floor(sSz.X - d.X), 220, vw)
+                    nx = math.floor(sOrigin.X + sSz.X - nw)
+                end
+                if hasB then
+                    nh = math.clamp(math.floor(sSz.Y + d.Y), 160, vh)
+                elseif hasT then
+                    nh = math.clamp(math.floor(sSz.Y - d.Y), 160, vh)
+                    ny = math.floor(sOrigin.Y + sSz.Y - nh)
+                end
+                panel.Size = UDim2.new(0, nw, 0, nh)
+                if hasL or hasT then
+                    panel.Position = UDim2.new(0, nx, 0, ny)
+                end
+                if panel == Root then DOCK_W = nw end
+            end
+        end))
+        Track(UserInputService.InputEnded:Connect(function(inp)
+            if active and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+                active = false
+                tw(1)
+            end
+        end))
+    end
+    makeEdge(UDim2.new(1, -16, 0, 4), UDim2.new(0, 8, 0, 0), "top", 35)
+    makeEdge(UDim2.new(1, -20, 0, 5), UDim2.new(0, 10, 1, -5), "bottom", 35)
+    makeEdge(UDim2.new(0, 5, 1, -18), UDim2.new(0, 0, 0, 8), "left", 35)
+    makeEdge(UDim2.new(0, 5, 1, -18), UDim2.new(1, -5, 0, 8), "right", 35)
+    makeEdge(UDim2.new(0, 8, 0, 8), UDim2.new(0, 0, 0, 0), "tl", 36)
+    makeEdge(UDim2.new(0, 6, 0, 6), UDim2.new(1, -6, 0, 0), "tr", 36)
+    makeEdge(UDim2.new(0, 10, 0, 10), UDim2.new(0, 0, 1, -10), "bl", 36)
+    makeEdge(UDim2.new(0, 10, 0, 10), UDim2.new(1, -10, 1, -10), "br", 36)
+end
+AddWindowResizers(Root, function() return not isDocked end)
+AddWindowResizers(PropPanel, function() return propDetached end)
+
+local PropSearchWrap = Instance.new("Frame")
+PropSearchWrap.Size = UDim2.new(1, 0, 0, 24)
+PropSearchWrap.Position = UDim2.new(0, 0, 0, 24)
+PropSearchWrap.BackgroundColor3 = Studio.InputBg
+PropSearchWrap.BorderSizePixel = 0
+PropSearchWrap.Parent = PropPanel
+local psLine = Instance.new("Frame", PropSearchWrap)
+psLine.Size = UDim2.new(1, 0, 0, 1)
+psLine.Position = UDim2.new(0, 0, 1, -1)
+psLine.BackgroundColor3 = Studio.Border
+psLine.BorderSizePixel = 0
+
+local PropSearch = Instance.new("TextBox")
+PropSearch.Size = UDim2.new(1, -16, 1, 0)
+PropSearch.Position = UDim2.new(0, 8, 0, 0)
+PropSearch.BackgroundTransparency = 1
+PropSearch.Font = Enum.Font.SourceSans
+PropSearch.TextSize = 14
+PropSearch.TextColor3 = Studio.Text
+PropSearch.PlaceholderText = "Search properties"
+PropSearch.PlaceholderColor3 = Studio.SubText
+PropSearch.Text = ""
+PropSearch.ClearTextOnFocus = false
+PropSearch.TextXAlignment = Enum.TextXAlignment.Left
+PropSearch.Parent = PropSearchWrap
+
+local PropScroll = Instance.new("ScrollingFrame")
+PropScroll.Size = UDim2.new(1, 0, 1, -48)
+PropScroll.Position = UDim2.new(0, 0, 0, 48)
+PropScroll.BackgroundTransparency = 1
+PropScroll.BorderSizePixel = 0
+PropScroll.ScrollBarThickness = 6
+PropScroll.ScrollBarImageColor3 = Color3.fromRGB(90, 90, 100)
+PropScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+PropScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+PropScroll.Parent = PropPanel
+local propLayout = Instance.new("UIListLayout")
+propLayout.SortOrder = Enum.SortOrder.LayoutOrder
+propLayout.Padding = UDim.new(0, 0)
+propLayout.Parent = PropScroll
+
+local ContextMenu = Instance.new("Frame")
+ContextMenu.Size = UDim2.new(0, 224, 0, 0)
+ContextMenu.AutomaticSize = Enum.AutomaticSize.Y
+ContextMenu.BackgroundColor3 = Studio.BarBg
+ContextMenu.BorderSizePixel = 0
+ContextMenu.Visible = false
+ContextMenu.ZIndex = 50
+ContextMenu.ClipsDescendants = true
+ContextMenu.Parent = ScreenGui
+Instance.new("UICorner", ContextMenu).CornerRadius = UDim.new(0, 8)
+local cmStroke = Instance.new("UIStroke", ContextMenu)
+cmStroke.Color = Studio.Border
+cmStroke.Thickness = 1
+local cmPad = Instance.new("UIPadding", ContextMenu)
+cmPad.PaddingTop = UDim.new(0, 4)
+cmPad.PaddingBottom = UDim.new(0, 4)
+local cmLayout = Instance.new("UIListLayout", ContextMenu)
+cmLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local selectedInst = nil
+local selectedSet = {}
+local visibleOrder = {}
+local anchorInst = nil
+local expandedMap = {}
+
+local function GetSelectedList()
+    local out = {}
+    for _, inst in ipairs(visibleOrder) do
+        if selectedSet[inst] and inst.Parent then
+            table.insert(out, inst)
+        end
+    end
+    for inst, v in pairs(selectedSet) do
+        if v and inst.Parent then
+            local seen = false
+            for _, ex in ipairs(out) do
+                if ex == inst then seen = true break end
+            end
+            if not seen then table.insert(out, inst) end
+        end
+    end
+    if #out == 0 and selectedInst and selectedInst.Parent then
+        table.insert(out, selectedInst)
+    end
+    return out
+end
+
+local function SetSingleSelect(inst)
+    table.clear(selectedSet)
+    selectedInst = inst
+    anchorInst = inst
+    if inst ~= nil then
+        selectedSet[inst] = true
+    end
+end
+local catCollapsed = {}
+local clipboardInst = nil
+local clipboardCut = false
+local RenderTree, RenderProps, OpenNotepad, ScrollToSelected
+
+local RunService = game:GetService("RunService")
+local PickBtn = Instance.new("TextButton")
+PickBtn.Size = UDim2.new(0, 22, 0, 18)
+PickBtn.Position = UDim2.new(1, -76, 0, 4)
+PickBtn.BackgroundColor3 = Studio.CatBg
+PickBtn.BorderSizePixel = 0
+PickBtn.Text = ""
+PickBtn.AutoButtonColor = false
+PickBtn.ZIndex = 10
+PickBtn.Parent = ExpTitleBar
+Instance.new("UICorner", PickBtn).CornerRadius = UDim.new(0, 5)
+local pickStroke = Instance.new("UIStroke", PickBtn)
+pickStroke.Color = Studio.Border
+pickStroke.Thickness = 1
+pickStroke.Transparency = 0.25
+local pickIc = Instance.new("ImageLabel", PickBtn)
+pickIc.Size = UDim2.new(0, 13, 0, 13)
+pickIc.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+pickIc.BackgroundTransparency = 1
+pickIc.Image = "rbxassetid://10734898355"
+pickIc.ImageColor3 = Studio.SubText
+pickIc.ZIndex = 11
+
+local pickActive = false
+local pickBox = Instance.new("SelectionBox")
+pickBox.Color3 = Studio.Accent
+pickBox.LineThickness = 0.04
+pickBox.SurfaceTransparency = 0.85
+pickBox.SurfaceColor3 = Studio.Accent
+pickBox.Adornee = nil
+pickBox.Parent = ScreenGui
+
+local function setPickMode(on)
+    pickActive = on
+    pickBox.Adornee = nil
+    PickBtn.BackgroundColor3 = on and Studio.Accent or Studio.CatBg
+    pickIc.ImageColor3 = on and Color3.fromRGB(255, 255, 255) or Studio.SubText
+end
+PickBtn.MouseButton1Click:Connect(function()
+    setPickMode(not pickActive)
+end)
+
+local mouse = LocalPlayer:GetMouse()
+Track(RunService.RenderStepped:Connect(function()
+    if not pickActive then return end
+    local tgt = mouse and mouse.Target
+    if tgt and tgt:IsA("BasePart") then
+        pickBox.Adornee = tgt
+    else
+        pickBox.Adornee = nil
+    end
+end))
+Track(UserInputService.InputBegan:Connect(function(inp, gpe)
+    if not pickActive then return end
+    if inp.KeyCode == Enum.KeyCode.Escape then
+        setPickMode(false)
+        return
+    end
+    if not gpe and inp.UserInputType == Enum.UserInputType.MouseButton1 then
+        local tgt = mouse and mouse.Target
+        if tgt and tgt:IsA("BasePart") then
+            SetSingleSelect(tgt)
+            local p = tgt.Parent
+            while p and p ~= game do
+                expandedMap[p] = true
+                p = p.Parent
+            end
+            setPickMode(false)
+            RenderTree()
+            ScrollToSelected()
+            RenderProps()
+        end
+    end
+end))
+
+local LogService = game:GetService("LogService")
+local OutBtn = Instance.new("TextButton")
+OutBtn.Size = UDim2.new(0, 22, 0, 18)
+OutBtn.Position = UDim2.new(1, -102, 0, 4)
+OutBtn.BackgroundColor3 = Studio.CatBg
+OutBtn.BorderSizePixel = 0
+OutBtn.Text = ""
+OutBtn.AutoButtonColor = false
+OutBtn.ZIndex = 10
+OutBtn.Parent = ExpTitleBar
+Instance.new("UICorner", OutBtn).CornerRadius = UDim.new(0, 5)
+local outStroke = Instance.new("UIStroke", OutBtn)
+outStroke.Color = Studio.Border
+outStroke.Thickness = 1
+outStroke.Transparency = 0.25
+local outIc = Instance.new("ImageLabel", OutBtn)
+outIc.Size = UDim2.new(0, 13, 0, 13)
+outIc.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+outIc.BackgroundTransparency = 1
+outIc.Image = "rbxassetid://10734975692"
+outIc.ImageColor3 = Studio.SubText
+outIc.ZIndex = 11
+
+local ConsoleWin = Instance.new("Frame")
+ConsoleWin.Name = "NoxenConsole"
+ConsoleWin.Size = UDim2.new(0, 520, 0, 300)
+ConsoleWin.Position = UDim2.new(0.5, -260, 0.5, -150)
+ConsoleWin.BackgroundColor3 = Studio.PanelBg
+ConsoleWin.BackgroundTransparency = 0.04
+ConsoleWin.BorderSizePixel = 0
+ConsoleWin.Visible = false
+ConsoleWin.ZIndex = 48
+ConsoleWin.ClipsDescendants = true
+ConsoleWin.Parent = ScreenGui
+Instance.new("UICorner", ConsoleWin).CornerRadius = UDim.new(0, 10)
+local cwStroke = Instance.new("UIStroke", ConsoleWin)
+cwStroke.Color = Studio.Border
+cwStroke.Thickness = 1
+AddWindowResizers(ConsoleWin, function() return ConsoleWin.Visible end)
+
+local cwTop = Instance.new("Frame", ConsoleWin)
+cwTop.Size = UDim2.new(1, 0, 0, 28)
+cwTop.BackgroundTransparency = 1
+cwTop.ZIndex = 49
+local cwTitle = Instance.new("TextLabel", cwTop)
+cwTitle.Size = UDim2.new(1, -40, 1, 0)
+cwTitle.Position = UDim2.new(0, 10, 0, 0)
+cwTitle.BackgroundTransparency = 1
+cwTitle.Font = Enum.Font.GothamMedium
+cwTitle.TextSize = 12
+cwTitle.TextColor3 = Studio.Text
+cwTitle.TextXAlignment = Enum.TextXAlignment.Left
+cwTitle.Text = "Output  •  NOXEN"
+cwTitle.ZIndex = 50
+local cwClose = Instance.new("TextButton", cwTop)
+cwClose.Size = UDim2.new(0, 24, 0, 22)
+cwClose.Position = UDim2.new(1, -28, 0.5, -11)
+cwClose.BackgroundTransparency = 1
+cwClose.Text = ""
+cwClose.AutoButtonColor = false
+cwClose.ZIndex = 50
+local cwCloseIc = Instance.new("ImageLabel", cwClose)
+cwCloseIc.Size = UDim2.new(0, 13, 0, 13)
+cwCloseIc.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+cwCloseIc.BackgroundTransparency = 1
+cwCloseIc.Image = "rbxassetid://10747384394"
+cwCloseIc.ImageColor3 = Studio.SubText
+cwCloseIc.ZIndex = 51
+cwClose.MouseEnter:Connect(function()
+    TweenService:Create(cwCloseIc, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(245, 98, 112) }):Play()
+end)
+cwClose.MouseLeave:Connect(function()
+    TweenService:Create(cwCloseIc, TweenInfo.new(0.15), { ImageColor3 = Studio.SubText }):Play()
+end)
+
+local cwDrag, cwDS, cwDO = false, nil, nil
+cwTop.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        cwDrag = true
+        cwDS = inp.Position
+        cwDO = Vector2.new(ConsoleWin.AbsolutePosition.X, ConsoleWin.AbsolutePosition.Y)
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if cwDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local d = inp.Position - cwDS
+        ConsoleWin.Position = UDim2.new(0, math.max(0, cwDO.X + d.X), 0, math.max(0, cwDO.Y + d.Y))
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        cwDrag = false
+    end
+end))
+
+local cwBar = Instance.new("Frame", ConsoleWin)
+cwBar.Size = UDim2.new(1, -12, 0, 26)
+cwBar.Position = UDim2.new(0, 6, 0, 30)
+cwBar.BackgroundTransparency = 1
+cwBar.ZIndex = 49
+
+local cwFilter = "All"
+local cwLogs = {}
+pcall(function()
+    for _, h in ipairs(LogService:GetLogHistory()) do
+        table.insert(cwLogs, { msg = tostring(h.message), type = h.messageType, t = os.date("%H:%M:%S", h.timestamp) })
+    end
+    while #cwLogs > 300 do table.remove(cwLogs, 1) end
+end)
+local cwScroll = Instance.new("ScrollingFrame", ConsoleWin)
+cwScroll.Size = UDim2.new(1, -12, 1, -68)
+cwScroll.Position = UDim2.new(0, 6, 0, 62)
+cwScroll.BackgroundColor3 = Studio.InputBg
+cwScroll.BorderSizePixel = 0
+cwScroll.ScrollBarThickness = 5
+cwScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+cwScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+cwScroll.ZIndex = 49
+Instance.new("UICorner", cwScroll).CornerRadius = UDim.new(0, 8)
+local cwsStroke = Instance.new("UIStroke", cwScroll)
+cwsStroke.Color = Studio.Border
+cwsStroke.Thickness = 1
+cwsStroke.Transparency = 0.35
+local cwLayout = Instance.new("UIListLayout", cwScroll)
+cwLayout.SortOrder = Enum.SortOrder.LayoutOrder
+cwLayout.Padding = UDim.new(0, 2)
+local cwListPad = Instance.new("UIPadding", cwScroll)
+cwListPad.PaddingTop = UDim.new(0, 4)
+cwListPad.PaddingBottom = UDim.new(0, 4)
+cwListPad.PaddingLeft = UDim.new(0, 6)
+cwListPad.PaddingRight = UDim.new(0, 6)
+
+local cwSearch = Instance.new("TextBox", cwBar)
+cwSearch.Size = UDim2.new(1, -256, 1, 0)
+cwSearch.Position = UDim2.new(0, 154, 0, 0)
+cwSearch.BackgroundColor3 = Studio.InputBg
+cwSearch.BorderSizePixel = 0
+cwSearch.Font = Enum.Font.Gotham
+cwSearch.TextSize = 11.5
+cwSearch.TextColor3 = Studio.Text
+cwSearch.PlaceholderText = "Filter logs..."
+cwSearch.PlaceholderColor3 = Studio.SubText
+cwSearch.Text = ""
+cwSearch.ClearTextOnFocus = false
+cwSearch.TextXAlignment = Enum.TextXAlignment.Left
+cwSearch.ZIndex = 50
+Instance.new("UICorner", cwSearch).CornerRadius = UDim.new(0, 6)
+local cwsbStroke = Instance.new("UIStroke", cwSearch)
+cwsbStroke.Color = Studio.Border
+cwsbStroke.Thickness = 1
+cwsbStroke.Transparency = 0.3
+local cwPad = Instance.new("UIPadding", cwSearch)
+cwPad.PaddingLeft = UDim.new(0, 8)
+
+local function logTypeColor(mt)
+    if mt == Enum.MessageType.MessageWarning then return Color3.fromRGB(245, 190, 75), "Warn"
+    elseif mt == Enum.MessageType.MessageError then return Color3.fromRGB(245, 98, 112), "Err"
+    elseif mt == Enum.MessageType.MessageInfo then return Color3.fromRGB(110, 190, 255), "Info"
+    end
+    return Studio.Text, "Out"
+end
+
+local function RenderLogs()
+    for _, ch in ipairs(cwScroll:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    local q = string.lower(cwSearch.Text or "")
+    local ord = 0
+    for _, entry in ipairs(cwLogs) do
+        local col, tag = logTypeColor(entry.type)
+        local passF = (cwFilter == "All") or (cwFilter == tag) or (cwFilter == "Out" and tag == "Info")
+        local passQ = (q == "") or string.find(string.lower(entry.msg), q, 1, true)
+        if passF and passQ then
+            ord += 1
+            local lbl = Instance.new("TextLabel", cwScroll)
+            lbl.Size = UDim2.new(1, -8, 0, 0)
+            lbl.AutomaticSize = Enum.AutomaticSize.Y
+            lbl.BackgroundTransparency = 1
+            lbl.Font = Enum.Font.Code
+            lbl.TextSize = 12
+            lbl.TextColor3 = col
+            lbl.TextXAlignment = Enum.TextXAlignment.Left
+            lbl.TextWrapped = true
+            lbl.Text = string.format("[%s] %s", entry.t, entry.msg)
+            lbl.LayoutOrder = ord
+            lbl.ZIndex = 50
+        end
+    end
+    task.defer(function()
+        if cwScroll and cwScroll.Parent then
+            cwScroll.CanvasPosition = Vector2.new(0, math.max(0, cwScroll.AbsoluteCanvasSize.Y - cwScroll.AbsoluteWindowSize.Y))
+        end
+    end)
+end
+
+local cwFilterBtns = {}
+local function makeCwBtn(txt, xPos, w, cb)
+    local b = Instance.new("TextButton", cwBar)
+    b.Size = UDim2.new(0, w, 1, 0)
+    b.Position = xPos
+    b.BackgroundColor3 = Studio.CatBg
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.GothamMedium
+    b.TextSize = 11
+    b.TextColor3 = Studio.Text
+    b.Text = txt
+    b.AutoButtonColor = false
+    b.ZIndex = 50
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    local bs = Instance.new("UIStroke", b)
+    bs.Color = Studio.Border
+    bs.Thickness = 1
+    bs.Transparency = 0.3
+    bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    b.MouseButton1Click:Connect(function() cb(b) end)
+    return b
+end
+local function setCwFilter(f)
+    cwFilter = f
+    for k, btn in pairs(cwFilterBtns) do
+        btn.BackgroundColor3 = (k == f) and Studio.Accent or Studio.CatBg
+    end
+    RenderLogs()
+end
+cwFilterBtns.All = makeCwBtn("All", UDim2.new(0, 0, 0, 0), 32, function() setCwFilter("All") end)
+cwFilterBtns.Out = makeCwBtn("Out", UDim2.new(0, 36, 0, 0), 34, function() setCwFilter("Out") end)
+cwFilterBtns.Warn = makeCwBtn("Warn", UDim2.new(0, 74, 0, 0), 40, function() setCwFilter("Warn") end)
+cwFilterBtns.Err = makeCwBtn("Err", UDim2.new(0, 118, 0, 0), 32, function() setCwFilter("Err") end)
+setCwFilter("All")
+
+makeCwBtn("Clear", UDim2.new(1, -96, 0, 0), 46, function()
+    table.clear(cwLogs)
+    RenderLogs()
+end)
+makeCwBtn("Copy", UDim2.new(1, -46, 0, 0), 46, function()
+    if setclipboard then
+        local out = {}
+        for _, e in ipairs(cwLogs) do table.insert(out, string.format("[%s] %s", e.t, e.msg)) end
+        pcall(setclipboard, table.concat(out, "\n"))
+    end
+end)
+cwSearch:GetPropertyChangedSignal("Text"):Connect(RenderLogs)
+
+local function ToggleConsole(force)
+    local vis = (force ~= nil) and force or (not ConsoleWin.Visible)
+    ConsoleWin.Visible = vis
+    OutBtn.BackgroundColor3 = vis and Studio.Accent or Studio.CatBg
+    outIc.ImageColor3 = vis and Color3.fromRGB(255, 255, 255) or Studio.SubText
+    if vis then RenderLogs() end
+end
+OutBtn.MouseButton1Click:Connect(function() ToggleConsole() end)
+cwClose.MouseButton1Click:Connect(function() ToggleConsole(false) end)
+
+Track(LogService.MessageOut:Connect(function(msg, mt)
+    table.insert(cwLogs, { msg = tostring(msg), type = mt, t = os.date("%H:%M:%S") })
+    if #cwLogs > 300 then table.remove(cwLogs, 1) end
+    if ConsoleWin.Visible then RenderLogs() end
+end))
+
+local MonBtn = Instance.new("TextButton")
+MonBtn.Size = UDim2.new(0, 22, 0, 18)
+MonBtn.Position = UDim2.new(1, -128, 0, 4)
+MonBtn.BackgroundColor3 = Studio.CatBg
+MonBtn.BorderSizePixel = 0
+MonBtn.Text = ""
+MonBtn.AutoButtonColor = false
+MonBtn.ZIndex = 10
+MonBtn.Parent = ExpTitleBar
+Instance.new("UICorner", MonBtn).CornerRadius = UDim.new(0, 5)
+local monStroke = Instance.new("UIStroke", MonBtn)
+monStroke.Color = Studio.Border
+monStroke.Thickness = 1
+monStroke.Transparency = 0.25
+local monIc = Instance.new("ImageLabel", MonBtn)
+monIc.Size = UDim2.new(0, 13, 0, 13)
+monIc.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+monIc.BackgroundTransparency = 1
+monIc.Image = "rbxassetid://10709752996"
+monIc.ImageColor3 = Studio.SubText
+monIc.ZIndex = 11
+
+local MonitorWin = Instance.new("Frame")
+MonitorWin.Name = "NoxenMonitor"
+MonitorWin.Size = UDim2.new(0, 540, 0, 320)
+MonitorWin.Position = UDim2.new(0.5, -270, 0.5, -160)
+MonitorWin.BackgroundColor3 = Studio.PanelBg
+MonitorWin.BackgroundTransparency = 0.04
+MonitorWin.BorderSizePixel = 0
+MonitorWin.Visible = false
+MonitorWin.ZIndex = 48
+MonitorWin.ClipsDescendants = true
+MonitorWin.Parent = ScreenGui
+Instance.new("UICorner", MonitorWin).CornerRadius = UDim.new(0, 10)
+local mwStroke = Instance.new("UIStroke", MonitorWin)
+mwStroke.Color = Studio.Border
+mwStroke.Thickness = 1
+AddWindowResizers(MonitorWin, function() return MonitorWin.Visible end)
+
+local mwTop = Instance.new("Frame", MonitorWin)
+mwTop.Size = UDim2.new(1, 0, 0, 28)
+mwTop.BackgroundTransparency = 1
+mwTop.ZIndex = 49
+local mwTitle = Instance.new("TextLabel", mwTop)
+mwTitle.Size = UDim2.new(1, -40, 1, 0)
+mwTitle.Position = UDim2.new(0, 10, 0, 0)
+mwTitle.BackgroundTransparency = 1
+mwTitle.Font = Enum.Font.GothamMedium
+mwTitle.TextSize = 12
+mwTitle.TextColor3 = Studio.Text
+mwTitle.TextXAlignment = Enum.TextXAlignment.Left
+mwTitle.Text = "Behavior Monitor  •  NOXEN"
+mwTitle.ZIndex = 50
+local mwClose = Instance.new("TextButton", mwTop)
+mwClose.Size = UDim2.new(0, 24, 0, 22)
+mwClose.Position = UDim2.new(1, -28, 0.5, -11)
+mwClose.BackgroundTransparency = 1
+mwClose.Text = ""
+mwClose.AutoButtonColor = false
+mwClose.ZIndex = 50
+local mwCloseIc = Instance.new("ImageLabel", mwClose)
+mwCloseIc.Size = UDim2.new(0, 13, 0, 13)
+mwCloseIc.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+mwCloseIc.BackgroundTransparency = 1
+mwCloseIc.Image = "rbxassetid://10747384394"
+mwCloseIc.ImageColor3 = Studio.SubText
+mwCloseIc.ZIndex = 51
+mwClose.MouseEnter:Connect(function()
+    TweenService:Create(mwCloseIc, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(245, 98, 112) }):Play()
+end)
+mwClose.MouseLeave:Connect(function()
+    TweenService:Create(mwCloseIc, TweenInfo.new(0.15), { ImageColor3 = Studio.SubText }):Play()
+end)
+
+local mwDrag, mwDS, mwDO = false, nil, nil
+mwTop.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        mwDrag = true
+        mwDS = inp.Position
+        mwDO = Vector2.new(MonitorWin.AbsolutePosition.X, MonitorWin.AbsolutePosition.Y)
+    end
+end)
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if mwDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local d = inp.Position - mwDS
+        MonitorWin.Position = UDim2.new(0, math.max(0, mwDO.X + d.X), 0, math.max(0, mwDO.Y + d.Y))
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        mwDrag = false
+    end
+end))
+
+local mwBar = Instance.new("Frame", MonitorWin)
+mwBar.Size = UDim2.new(1, -12, 0, 26)
+mwBar.Position = UDim2.new(0, 6, 0, 30)
+mwBar.BackgroundTransparency = 1
+mwBar.ZIndex = 49
+
+local mwActive = false
+local mwFilter = "All"
+local mwLogs = {}
+local mwScroll = Instance.new("ScrollingFrame", MonitorWin)
+mwScroll.Size = UDim2.new(1, -12, 1, -68)
+mwScroll.Position = UDim2.new(0, 6, 0, 62)
+mwScroll.BackgroundColor3 = Studio.InputBg
+mwScroll.BorderSizePixel = 0
+mwScroll.ScrollBarThickness = 5
+mwScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+mwScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+mwScroll.ZIndex = 49
+Instance.new("UICorner", mwScroll).CornerRadius = UDim.new(0, 8)
+local mwsStroke = Instance.new("UIStroke", mwScroll)
+mwsStroke.Color = Studio.Border
+mwsStroke.Thickness = 1
+mwsStroke.Transparency = 0.35
+local mwLayout = Instance.new("UIListLayout", mwScroll)
+mwLayout.SortOrder = Enum.SortOrder.LayoutOrder
+mwLayout.Padding = UDim.new(0, 4)
+local mwPad = Instance.new("UIPadding", mwScroll)
+mwPad.PaddingTop = UDim.new(0, 4)
+mwPad.PaddingBottom = UDim.new(0, 4)
+mwPad.PaddingLeft = UDim.new(0, 4)
+mwPad.PaddingRight = UDim.new(0, 4)
+
+local mwCatCols = {
+    Remotes = Color3.fromRGB(130, 230, 175),
+    Props = Color3.fromRGB(120, 190, 255),
+    Added = Color3.fromRGB(245, 195, 95),
+}
+
+local function RenderMonitor()
+    for _, ch in ipairs(mwScroll:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    local ord = 0
+    for _, e in ipairs(mwLogs) do
+        if mwFilter == "All" or mwFilter == e.cat then
+            ord += 1
+            local col = mwCatCols[e.cat] or Studio.Text
+            local clickable = (e.inst ~= nil and e.inst.Parent ~= nil)
+            local row = Instance.new("TextButton", mwScroll)
+            row.Size = UDim2.new(1, -6, 0, 0)
+            row.AutomaticSize = Enum.AutomaticSize.Y
+            row.BackgroundColor3 = Studio.CatBg
+            row.BackgroundTransparency = 0.25
+            row.BorderSizePixel = 0
+            row.Text = ""
+            row.AutoButtonColor = false
+            row.LayoutOrder = ord
+            row.ZIndex = 50
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+            local rStroke = Instance.new("UIStroke", row)
+            rStroke.Color = Studio.Border
+            rStroke.Thickness = 1
+            rStroke.Transparency = 0.45
+
+            local bar = Instance.new("Frame", row)
+            bar.Size = UDim2.new(0, 3, 1, -6)
+            bar.Position = UDim2.new(0, 3, 0, 3)
+            bar.BackgroundColor3 = col
+            bar.BorderSizePixel = 0
+            bar.ZIndex = 51
+            Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 2)
+
+            local txt = Instance.new("TextLabel", row)
+            txt.Size = UDim2.new(1, clickable and -32 or -14, 0, 0)
+            txt.Position = UDim2.new(0, 11, 0, 0)
+            txt.AutomaticSize = Enum.AutomaticSize.Y
+            txt.BackgroundTransparency = 1
+            txt.Font = Enum.Font.Code
+            txt.TextSize = 11.5
+            txt.RichText = true
+            txt.TextColor3 = Studio.Text
+            txt.TextXAlignment = Enum.TextXAlignment.Left
+            txt.TextWrapped = true
+            local hex = string.format("#%02X%02X%02X", math.floor(col.R * 255), math.floor(col.G * 255), math.floor(col.B * 255))
+            local safeMsg = string.gsub(string.gsub(string.gsub(e.msg, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+            txt.Text = string.format('<font color="#8E96AE">%s</font>  <font color="%s"><b>[%s]</b></font>  %s', e.t, hex, e.cat, safeMsg)
+            txt.ZIndex = 51
+            local tPad = Instance.new("UIPadding", txt)
+            tPad.PaddingTop = UDim.new(0, 4)
+            tPad.PaddingBottom = UDim.new(0, 4)
+
+            if clickable then
+                local goIc = Instance.new("ImageLabel", row)
+                goIc.Size = UDim2.new(0, 13, 0, 13)
+                goIc.Position = UDim2.new(1, -20, 0.5, -6.5)
+                goIc.BackgroundTransparency = 1
+                goIc.Image = "rbxassetid://10734898355"
+                goIc.ImageColor3 = Studio.SubText
+                goIc.ZIndex = 51
+                row.MouseEnter:Connect(function()
+                    row.BackgroundColor3 = Studio.RowHover
+                    row.BackgroundTransparency = 0.05
+                    rStroke.Color = col
+                    rStroke.Transparency = 0.2
+                    goIc.ImageColor3 = col
+                end)
+                row.MouseLeave:Connect(function()
+                    row.BackgroundColor3 = Studio.CatBg
+                    row.BackgroundTransparency = 0.25
+                    rStroke.Color = Studio.Border
+                    rStroke.Transparency = 0.45
+                    goIc.ImageColor3 = Studio.SubText
+                end)
+                row.MouseButton1Click:Connect(function()
+                    SetSingleSelect(e.inst)
+                    local p = e.inst.Parent
+                    while p and p ~= game do
+                        expandedMap[p] = true
+                        p = p.Parent
+                    end
+                    RenderTree()
+                    ScrollToSelected()
+                    RenderProps()
+                end)
+            end
+            row.MouseButton2Click:Connect(function()
+                if e.cat == "Remotes" and e.inst then
+                    local pop = Instance.new("Frame", ScreenGui)
+                    pop.Size = UDim2.new(0, 146, 0, 74)
+                    local mp = UserInputService:GetMouseLocation()
+                    local inset = game:GetService("GuiService"):GetGuiInset()
+                    pop.Position = UDim2.new(0, mp.X, 0, mp.Y - (ScreenGui.IgnoreGuiInset and 0 or inset.Y))
+                    pop.BackgroundColor3 = Studio.BarBg
+                    pop.BorderSizePixel = 0
+                    pop.ZIndex = 65
+                    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
+                    Instance.new("UIStroke", pop).Color = Studio.Border
+                    local lay = Instance.new("UIListLayout", pop)
+                    lay.SortOrder = Enum.SortOrder.LayoutOrder
+                    local function mkM(lblTxt, colTxt, fn)
+                        local b = Instance.new("TextButton", pop)
+                        b.Size = UDim2.new(1, 0, 0, 24)
+                        b.BackgroundTransparency = 1
+                        b.Font = Enum.Font.Gotham
+                        b.TextSize = 11.5
+                        b.TextColor3 = colTxt or Studio.Text
+                        b.Text = "  " .. lblTxt
+                        b.TextXAlignment = Enum.TextXAlignment.Left
+                        b.ZIndex = 66
+                        b.MouseButton1Click:Connect(function()
+                            if pop and pop.Parent then pop:Destroy() end
+                            fn()
+                        end)
+                    end
+                    mkM("Copy Snippet", Color3.fromRGB(130, 230, 175), function()
+                        if setclipboard then
+                            local clean = string.gsub(e.msg, "^%[%w+%]%s*", "")
+                            pcall(setclipboard, clean)
+                        end
+                    end)
+                    mkM("Ignore Remote", Color3.fromRGB(245, 175, 85), function()
+                        mwIgnored[e.inst] = true
+                        RenderMonitor()
+                    end)
+                    mkM("Reset Ignored", Studio.SubText, function()
+                        table.clear(mwIgnored)
+                        RenderMonitor()
+                    end)
+                end
+            end)
+        end
+    end
+    task.defer(function()
+        if mwScroll and mwScroll.Parent then
+            mwScroll.CanvasPosition = Vector2.new(0, math.max(0, mwScroll.AbsoluteCanvasSize.Y - mwScroll.AbsoluteWindowSize.Y))
+        end
+    end)
+end
+
+local mwIgnored = {}
+local mwDirty = false
+local function pushMon(cat, msg, inst)
+    if not mwActive then return end
+    if cat == "Remotes" and inst and mwIgnored[inst] then return end
+    table.insert(mwLogs, { cat = cat, msg = tostring(msg), inst = inst, t = os.date("%H:%M:%S") })
+    if #mwLogs > 250 then table.remove(mwLogs, 1) end
+    mwDirty = true
+end
+
+local mwFilterBtns = {}
+local function makeMwBtn(txt, xPos, w, cb)
+    local b = Instance.new("TextButton", mwBar)
+    b.Size = UDim2.new(0, w, 1, 0)
+    b.Position = xPos
+    b.BackgroundColor3 = Studio.CatBg
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.GothamMedium
+    b.TextSize = 11
+    b.TextColor3 = Studio.Text
+    b.Text = txt
+    b.AutoButtonColor = false
+    b.ZIndex = 50
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    local bs = Instance.new("UIStroke", b)
+    bs.Color = Studio.Border
+    bs.Thickness = 1
+    bs.Transparency = 0.3
+    bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    b.MouseButton1Click:Connect(function() cb(b) end)
+    return b
+end
+
+local mwRecBtn
+mwRecBtn = makeMwBtn("Start", UDim2.new(0, 0, 0, 0), 50, function()
+    mwActive = not mwActive
+    mwRecBtn.Text = mwActive and "Stop" or "Start"
+    mwRecBtn.BackgroundColor3 = mwActive and Color3.fromRGB(220, 75, 90) or Studio.CatBg
+end)
+
+local function setMwFilter(f)
+    mwFilter = f
+    for k, btn in pairs(mwFilterBtns) do
+        btn.BackgroundColor3 = (k == f) and Studio.Accent or Studio.CatBg
+    end
+    RenderMonitor()
+end
+mwFilterBtns.All = makeMwBtn("All", UDim2.new(0, 56, 0, 0), 34, function() setMwFilter("All") end)
+mwFilterBtns.Remotes = makeMwBtn("Remotes", UDim2.new(0, 94, 0, 0), 60, function() setMwFilter("Remotes") end)
+mwFilterBtns.Props = makeMwBtn("Props", UDim2.new(0, 158, 0, 0), 48, function() setMwFilter("Props") end)
+mwFilterBtns.Added = makeMwBtn("Added", UDim2.new(0, 210, 0, 0), 50, function() setMwFilter("Added") end)
+setMwFilter("All")
+
+makeMwBtn("Clear", UDim2.new(1, -96, 0, 0), 46, function()
+    table.clear(mwLogs)
+    RenderMonitor()
+end)
+makeMwBtn("Copy", UDim2.new(1, -46, 0, 0), 46, function()
+    if setclipboard then
+        local out = {}
+        for _, e in ipairs(mwLogs) do table.insert(out, string.format("[%s][%s] %s", e.t, e.cat, e.msg)) end
+        pcall(setclipboard, table.concat(out, "\n"))
+    end
+end)
+
+local function ToggleMonitor(force)
+    local vis = (force ~= nil) and force or (not MonitorWin.Visible)
+    MonitorWin.Visible = vis
+    MonBtn.BackgroundColor3 = vis and Studio.Accent or Studio.CatBg
+    monIc.ImageColor3 = vis and Color3.fromRGB(255, 255, 255) or Studio.SubText
+    if vis then RenderMonitor() end
+end
+MonBtn.MouseButton1Click:Connect(function() ToggleMonitor() end)
+mwClose.MouseButton1Click:Connect(function() ToggleMonitor(false) end)
+
+-- Monitor Remotes (outgoing __namecall + incoming OnClientEvent)
+do
+    local wrap = newcclosure or function(f) return f end
+    local function fmtArgs(...)
+        local args = { ... }
+        local parts = {}
+        for i = 1, math.min(#args, 4) do
+            local v = args[i]
+            parts[i] = typeof(v) == "string" and string.format("%q", v) or tostring(v)
+        end
+        return table.concat(parts, ", ")
+    end
+    local function logRemote(dir, self, m, ...)
+        if not mwActive or typeof(self) ~= "Instance" then return end
+        local okP, path = pcall(function() return self:GetFullName() end)
+        local label = okP and path or self.Name
+        pushMon("Remotes", string.format("[%s] %s:%s(%s)", dir, label, m, fmtArgs(...)), self)
+    end
+
+    if hookmetamethod and getnamecallmethod then
+        local oldNc
+        local okH, errH = pcall(function()
+            oldNc = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+                if mwActive and not (checkcaller and checkcaller()) then
+                    local m = getnamecallmethod()
+                    if m == "FireServer" or m == "InvokeServer" then
+                        logRemote("OUT", self, m, ...)
+                    end
+                end
+                return oldNc(self, ...)
+            end))
+        end)
+        if not okH then
+            table.insert(mwLogs, { cat = "Remotes", msg = "Namecall hook failed: " .. tostring(errH), t = os.date("%H:%M:%S") })
+            mwDirty = true
+        end
+    end
+
+    local watchedRemotes = {}
+    local function watchRemote(inst)
+        if watchedRemotes[inst] then return end
+        if inst:IsA("RemoteEvent") or inst:IsA("UnreliableRemoteEvent") then
+            watchedRemotes[inst] = true
+            Track(inst.OnClientEvent:Connect(function(...)
+                if mwActive then
+                    logRemote("IN", inst, "OnClientEvent", ...)
+                end
+            end))
+        end
+    end
+    local rs = game:GetService("ReplicatedStorage")
+    for _, d in ipairs(rs:GetDescendants()) do watchRemote(d) end
+    Track(rs.DescendantAdded:Connect(watchRemote))
+end
+
+-- Monitor Character WalkSpeed / JumpPower / CFrame teleports & flush UI
+local lastRootPos, lastWS = nil, nil
+Track(RunService.Heartbeat:Connect(function()
+    if mwDirty and MonitorWin.Visible then
+        mwDirty = false
+        RenderMonitor()
+    end
+    if not mwActive then lastRootPos = nil; return end
+    local char = LocalPlayer.Character
+    if not char then lastRootPos = nil; return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        if lastWS ~= nil and hum.WalkSpeed ~= lastWS then
+            pushMon("Props", string.format("Humanoid.WalkSpeed: %.1f -> %.1f", lastWS, hum.WalkSpeed), hum)
+        end
+        lastWS = hum.WalkSpeed
+    end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if root then
+        if lastRootPos and (root.Position - lastRootPos).Magnitude > 14 then
+            pushMon("Props", string.format("HumanoidRootPart teleport (%.1f studs)", (root.Position - lastRootPos).Magnitude), root)
+        end
+        lastRootPos = root.Position
+    end
+end))
+
+-- Monitor new physics movers / scripts added in Workspace
+Track(workspace.DescendantAdded:Connect(function(d)
+    if not mwActive then return end
+    if d:IsA("BodyMover") or d:IsA("LinearVelocity") or d:IsA("AlignPosition") or d:IsA("LocalScript") or d:IsA("ModuleScript") then
+        pushMon("Added", d.ClassName .. " -> " .. GetPath(d), d)
+    end
+end))
+
+local ctxItems = {}
+local ctxByName = {}
+local function MakeCtxSep()
+    local sep = Instance.new("Frame")
+    sep.Size = UDim2.new(1, -12, 0, 1)
+    sep.BackgroundColor3 = Studio.Border
+    sep.BackgroundTransparency = 0.35
+    sep.BorderSizePixel = 0
+    sep.ZIndex = 51
+    sep.Parent = ContextMenu
+    local wrap = Instance.new("Frame")
+    wrap.Size = UDim2.new(1, 0, 0, 7)
+    wrap.BackgroundTransparency = 1
+    wrap.ZIndex = 51
+    wrap.Parent = ContextMenu
+    sep.Parent = wrap
+    sep.Position = UDim2.new(0, 6, 0, 3)
+    return wrap
+end
+
+local function MakeCtxItem(label, shortcut, col, cb, condFn)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 0, 22)
+    b.BackgroundColor3 = Studio.BarBg
+    b.BorderSizePixel = 0
+    b.Text = ""
+    b.AutoButtonColor = false
+    b.ZIndex = 51
+    b.Parent = ContextMenu
+    local lbl = Instance.new("TextLabel", b)
+    lbl.Size = UDim2.new(1, -74, 1, 0)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 12
+    lbl.TextColor3 = col or Studio.Text
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Text = label
+    lbl.ZIndex = 52
+    if shortcut and shortcut ~= "" then
+        local sc = Instance.new("TextLabel", b)
+        sc.Size = UDim2.new(0, 64, 1, 0)
+        sc.Position = UDim2.new(1, -72, 0, 0)
+        sc.BackgroundTransparency = 1
+        sc.Font = Enum.Font.Gotham
+        sc.TextSize = 11
+        sc.TextColor3 = Studio.SubText
+        sc.TextXAlignment = Enum.TextXAlignment.Right
+        sc.Text = shortcut
+        sc.ZIndex = 52
+    end
+    local enabled = true
+    b.MouseEnter:Connect(function()
+        if enabled then b.BackgroundColor3 = Studio.SelectBg end
+    end)
+    b.MouseLeave:Connect(function() b.BackgroundColor3 = Studio.BarBg end)
+    b.MouseButton1Click:Connect(function()
+        if not enabled then return end
+        ContextMenu.Visible = false
+        cb()
+    end)
+    local item = {
+        btn = b,
+        lbl = lbl,
+        baseCol = col or Studio.Text,
+        cond = condFn,
+        cb = cb,
+        setEnabled = function(v)
+            enabled = v
+            lbl.TextColor3 = v and (col or Studio.Text) or Studio.SubText
+        end
+    }
+    table.insert(ctxItems, item)
+    ctxByName[label] = item
+    return b
+end
+
+MakeCtxItem("Cut", "Ctrl+X", Studio.Text, function()
+    if selectedInst and selectedInst.Parent then
+        clipboardInst = selectedInst
+        clipboardCut = true
+        pcall(function() selectedInst.Parent = nil end)
+        selectedInst = nil
+        RenderProps()
+        RenderTree()
+    end
+end)
+MakeCtxItem("Copy", "Ctrl+C", Studio.Text, function()
+    if selectedInst then
+        local ok, c = pcall(function() return selectedInst:Clone() end)
+        if ok and c then
+            clipboardInst = c
+            clipboardCut = false
+        end
+    end
+end)
+MakeCtxItem("Paste Into", "Ctrl+Shift+V", Studio.Text, function()
+    if selectedInst and clipboardInst then
+        pcall(function()
+            local item = clipboardCut and clipboardInst or clipboardInst:Clone()
+            item.Parent = selectedInst
+            if clipboardCut then clipboardInst = nil; clipboardCut = false end
+        end)
+        expandedMap[selectedInst] = true
+        RenderTree()
+    end
+end, function() return clipboardInst ~= nil end)
+MakeCtxItem("Duplicate", "Ctrl+D", Studio.Text, function()
+    local list = GetSelectedList()
+    for _, it in ipairs(list) do
+        if it.Parent then
+            pcall(function() local c = it:Clone(); c.Parent = it.Parent end)
+        end
+    end
+    if #list > 0 then RenderTree() end
+end)
+MakeCtxItem("Delete", "Del", Color3.fromRGB(245, 98, 112), function()
+    local list = GetSelectedList()
+    for _, it in ipairs(list) do
+        pcall(function() it:Destroy() end)
+    end
+    SetSingleSelect(nil)
+    RenderProps()
+    RenderTree()
+end)
+MakeCtxItem("Delete Children", "Shift+Del", Color3.fromRGB(245, 130, 140), function()
+    if selectedInst then
+        pcall(function()
+            for _, ch in ipairs(selectedInst:GetChildren()) do ch:Destroy() end
+        end)
+        RenderTree()
+    end
+end)
+MakeCtxItem("Rename", "F2", Studio.Text, function()
+    if not selectedInst then return end
+    local target = selectedInst
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(0, 220, 0, 28)
+    box.Position = ContextMenu.Position
+    box.BackgroundColor3 = Studio.InputBg
+    box.TextColor3 = Studio.Text
+    box.Font = Enum.Font.GothamMedium
+    box.TextSize = 13
+    box.Text = target.Name
+    box.ClearTextOnFocus = false
+    box.ZIndex = 60
+    box.Parent = ScreenGui
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+    Instance.new("UIStroke", box).Color = Studio.Accent
+    box:CaptureFocus()
+    box.FocusLost:Connect(function(enter)
+        if enter and box.Text ~= "" then
+            pcall(function() target.Name = box.Text end)
+            RenderProps()
+            RenderTree()
+        end
+        box:Destroy()
+    end)
+end)
+
+MakeCtxSep()
+MakeCtxItem("Group As a Model", "Ctrl+G", Studio.Text, function()
+    local list = GetSelectedList()
+    if #list > 0 and list[1].Parent then
+        pcall(function()
+            local m = Instance.new("Model")
+            m.Name = "Model"
+            m.Parent = list[1].Parent
+            for _, it in ipairs(list) do
+                if it.Parent and it ~= m then it.Parent = m end
+            end
+            SetSingleSelect(m)
+            expandedMap[m] = true
+        end)
+        RenderProps()
+        RenderTree()
+    end
+end)
+MakeCtxItem("Group As a Folder", "Ctrl+Alt+G", Studio.Text, function()
+    local list = GetSelectedList()
+    if #list > 0 and list[1].Parent then
+        pcall(function()
+            local f = Instance.new("Folder")
+            f.Name = "Folder"
+            f.Parent = list[1].Parent
+            for _, it in ipairs(list) do
+                if it.Parent and it ~= f then it.Parent = f end
+            end
+            SetSingleSelect(f)
+            expandedMap[f] = true
+        end)
+        RenderProps()
+        RenderTree()
+    end
+end)
+MakeCtxItem("Ungroup", "Ctrl+U", Studio.Text, function()
+    if selectedInst and selectedInst.Parent and (selectedInst:IsA("Model") or selectedInst:IsA("Folder")) then
+        local par = selectedInst.Parent
+        pcall(function()
+            for _, ch in ipairs(selectedInst:GetChildren()) do ch.Parent = par end
+            selectedInst:Destroy()
+        end)
+        selectedInst = par
+        RenderProps()
+        RenderTree()
+    end
+end, function() return selectedInst ~= nil and (selectedInst:IsA("Model") or selectedInst:IsA("Folder")) end)
+
+MakeCtxSep()
+MakeCtxItem("Select Children", "", Studio.Text, function()
+    if selectedInst then
+        expandedMap[selectedInst] = true
+        local ch = selectedInst:GetChildren()
+        if ch[1] then selectedInst = ch[1] end
+        RenderProps()
+        RenderTree()
+    end
+end)
+MakeCtxItem("Jump to Parent", "", Studio.Text, function()
+    if selectedInst and selectedInst.Parent and selectedInst.Parent ~= game then
+        selectedInst = selectedInst.Parent
+        expandedMap[selectedInst] = true
+        RenderProps()
+        RenderTree()
+    end
+end)
+MakeCtxItem("Expand All", "", Studio.Text, function()
+    if not selectedInst then return end
+    expandedMap[selectedInst] = true
+    local n = 0
+    for _, d in ipairs(selectedInst:GetDescendants()) do
+        expandedMap[d] = true
+        n += 1
+        if n >= 300 then break end
+    end
+    RenderTree()
+end)
+MakeCtxItem("Collapse All", "", Studio.Text, function()
+    if not selectedInst then return end
+    expandedMap[selectedInst] = false
+    for _, d in ipairs(selectedInst:GetDescendants()) do
+        expandedMap[d] = false
+    end
+    RenderTree()
+end)
+
+MakeCtxSep()
+MakeCtxItem("Zoom to", "F", Studio.Text, function()
+    if not selectedInst then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local pos = nil
+    if selectedInst:IsA("BasePart") then pos = selectedInst.Position
+    elseif selectedInst:IsA("Model") then
+        local ok, cf = pcall(function() return selectedInst:GetPivot() end)
+        if ok and cf then pos = cf.Position end
+    end
+    if pos then
+        cam.CFrame = CFrame.lookAt(pos + Vector3.new(12, 8, 12), pos)
+    end
+end, function() return selectedInst ~= nil and (selectedInst:IsA("BasePart") or selectedInst:IsA("Model")) end)
+local function GetTargetPart(inst)
+    if not inst then return nil end
+    if inst:IsA("BasePart") then return inst end
+    if inst:IsA("Model") and inst.PrimaryPart then return inst.PrimaryPart end
+    return inst:FindFirstChildWhichIsA("BasePart", true)
+end
+
+MakeCtxItem("Teleport To", "", Color3.fromRGB(110, 230, 160), function()
+    if not selectedInst then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local pos = nil
+    if selectedInst:IsA("BasePart") then
+        pos = selectedInst.Position
+    elseif selectedInst:IsA("Attachment") then
+        pos = selectedInst.WorldPosition
+    elseif selectedInst:IsA("Model") then
+        local ok, cf = pcall(function() return selectedInst:GetPivot() end)
+        if ok and cf then pos = cf.Position end
+    else
+        local p = GetTargetPart(selectedInst)
+        if p then pos = p.Position end
+    end
+    if pos then
+        if root then root.AssemblyLinearVelocity = Vector3.zero end
+        local okP = pcall(function() char:PivotTo(CFrame.new(pos + Vector3.new(0, 4, 0))) end)
+        if not okP and root then root.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0)) end
+    end
+end, function() return selectedInst ~= nil and (selectedInst:IsA("Attachment") or GetTargetPart(selectedInst) ~= nil) end)
+MakeCtxItem("Copy Path", "", Studio.Text, function()
+    local list = GetSelectedList()
+    if #list > 0 and setclipboard then
+        local paths = {}
+        for _, it in ipairs(list) do table.insert(paths, GetPath(it)) end
+        pcall(setclipboard, table.concat(paths, "\n"))
+    end
+end)
+MakeCtxItem("Insert Object", "", Studio.Text, function()
+    if not selectedInst then return end
+    local target = selectedInst
+    local classes = {
+        "Folder", "Model", "Part", "LocalScript", "ModuleScript", "Script",
+        "RemoteEvent", "RemoteFunction", "BindableEvent",
+        "StringValue", "IntValue", "NumberValue", "BoolValue", "ObjectValue",
+        "Highlight", "ScreenGui", "Frame", "TextLabel", "TextButton"
+    }
+    local pop = Instance.new("Frame")
+    pop.Size = UDim2.new(0, 210, 0, 260)
+    pop.Position = ContextMenu.Position
+    pop.BackgroundColor3 = Studio.PanelBg
+    pop.BorderSizePixel = 0
+    pop.ZIndex = 60
+    pop.Parent = ScreenGui
+    Instance.new("UICorner", pop).CornerRadius = UDim.new(0, 8)
+    Instance.new("UIStroke", pop).Color = Studio.Border
+    local hdr = Instance.new("TextLabel", pop)
+    hdr.Size = UDim2.new(1, -28, 0, 26)
+    hdr.Position = UDim2.new(0, 10, 0, 0)
+    hdr.BackgroundTransparency = 1
+    hdr.Font = Enum.Font.GothamMedium
+    hdr.TextSize = 12
+    hdr.TextColor3 = Studio.Text
+    hdr.TextXAlignment = Enum.TextXAlignment.Left
+    hdr.Text = "Insert into " .. target.Name
+    hdr.ZIndex = 61
+    local xBtn = Instance.new("TextButton", pop)
+    xBtn.Size = UDim2.new(0, 24, 0, 24)
+    xBtn.Position = UDim2.new(1, -25, 0, 1)
+    xBtn.BackgroundTransparency = 1
+    xBtn.Font = Enum.Font.GothamBold
+    xBtn.TextSize = 12
+    xBtn.TextColor3 = Studio.SubText
+    xBtn.Text = "X"
+    xBtn.ZIndex = 61
+    xBtn.MouseButton1Click:Connect(function() pop:Destroy() end)
+    local sc = Instance.new("ScrollingFrame", pop)
+    sc.Size = UDim2.new(1, -12, 1, -32)
+    sc.Position = UDim2.new(0, 6, 0, 26)
+    sc.BackgroundColor3 = Studio.InputBg
+    sc.BorderSizePixel = 0
+    sc.ScrollBarThickness = 4
+    sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sc.ZIndex = 61
+    Instance.new("UICorner", sc).CornerRadius = UDim.new(0, 6)
+    local lay = Instance.new("UIListLayout", sc)
+    lay.SortOrder = Enum.SortOrder.LayoutOrder
+    for _, cls in ipairs(classes) do
+        local btn = Instance.new("TextButton", sc)
+        btn.Size = UDim2.new(1, 0, 0, 22)
+        btn.BackgroundColor3 = Studio.InputBg
+        btn.BorderSizePixel = 0
+        btn.Font = Enum.Font.Gotham
+        btn.TextSize = 12
+        btn.TextColor3 = Studio.Text
+        btn.TextXAlignment = Enum.TextXAlignment.Left
+        btn.Text = "  " .. cls
+        btn.AutoButtonColor = false
+        btn.ZIndex = 62
+        btn.MouseEnter:Connect(function() btn.BackgroundColor3 = Studio.SelectBg end)
+        btn.MouseLeave:Connect(function() btn.BackgroundColor3 = Studio.InputBg end)
+        btn.MouseButton1Click:Connect(function()
+            local ok, obj = pcall(Instance.new, cls)
+            if ok and obj then
+                pcall(function() obj.Parent = target end)
+                expandedMap[target] = true
+                selectedInst = obj
+                RenderProps()
+                RenderTree()
+            end
+            pop:Destroy()
+        end)
+    end
+end)
+MakeCtxItem("Save to File", "", Studio.Text, function()
+    if not selectedInst then return end
+    if selectedInst:IsA("LuaSourceContainer") and decompile and writefile then
+        local ok, src = pcall(decompile, selectedInst)
+        if ok and type(src) == "string" then
+            pcall(writefile, "Noxen_" .. string.gsub(selectedInst.Name, "[^%w_%-]", "_") .. ".lua", src)
+        end
+    elseif saveinstance then
+        pcall(saveinstance, selectedInst)
+    elseif writefile then
+        pcall(writefile, "Noxen_" .. string.gsub(selectedInst.Name, "[^%w_%-]", "_") .. ".txt",
+            selectedInst.ClassName .. " : " .. GetPath(selectedInst))
+    end
+end)
+MakeCtxItem("Copy Roblox API Page URL", "", Studio.Text, function()
+    if selectedInst and setclipboard then
+        pcall(setclipboard, "https://create.roblox.com/docs/reference/engine/classes/" .. selectedInst.ClassName)
+    end
+end)
+local viewObjBtn = MakeCtxItem("View Object (Right click to reset)", "", Color3.fromRGB(140, 200, 255), function()
+    if not selectedInst then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local subj = selectedInst:IsA("Humanoid") and selectedInst
+        or selectedInst:FindFirstChildOfClass("Humanoid")
+        or GetTargetPart(selectedInst)
+    if subj then cam.CameraSubject = subj end
+end, function() return selectedInst ~= nil and (selectedInst:IsA("Humanoid") or GetTargetPart(selectedInst) ~= nil) end)
+viewObjBtn.MouseButton2Click:Connect(function()
+    ContextMenu.Visible = false
+    local cam = workspace.CurrentCamera
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    if cam and hum then cam.CameraSubject = hum end
+end)
+MakeCtxItem("3D Preview Object", "", Color3.fromRGB(160, 215, 255), function()
+    if not selectedInst or not GetTargetPart(selectedInst) then return end
+    local target = selectedInst
+    local win = Instance.new("Frame")
+    win.Size = UDim2.new(0, 320, 0, 300)
+    win.Position = UDim2.new(0.5, -160, 0.5, -150)
+    win.BackgroundColor3 = Studio.PanelBg
+    win.BorderSizePixel = 0
+    win.ZIndex = 55
+    win.Parent = ScreenGui
+    Instance.new("UICorner", win).CornerRadius = UDim.new(0, 10)
+    Instance.new("UIStroke", win).Color = Studio.Border
+    local top = Instance.new("Frame", win)
+    top.Size = UDim2.new(1, 0, 0, 26)
+    top.BackgroundTransparency = 1
+    top.ZIndex = 56
+    local ttl = Instance.new("TextLabel", top)
+    ttl.Size = UDim2.new(1, -32, 1, 0)
+    ttl.Position = UDim2.new(0, 10, 0, 0)
+    ttl.BackgroundTransparency = 1
+    ttl.Font = Enum.Font.GothamMedium
+    ttl.TextSize = 12
+    ttl.TextColor3 = Studio.Text
+    ttl.TextXAlignment = Enum.TextXAlignment.Left
+    ttl.Text = "3D Preview · " .. target.Name
+    ttl.ZIndex = 57
+    local cls = Instance.new("TextButton", top)
+    cls.Size = UDim2.new(0, 24, 0, 24)
+    cls.Position = UDim2.new(1, -25, 0, 1)
+    cls.BackgroundTransparency = 1
+    cls.Font = Enum.Font.GothamBold
+    cls.TextSize = 12
+    cls.TextColor3 = Studio.SubText
+    cls.Text = "X"
+    cls.ZIndex = 57
+    local vp = Instance.new("ViewportFrame", win)
+    vp.Size = UDim2.new(1, -12, 1, -34)
+    vp.Position = UDim2.new(0, 6, 0, 28)
+    vp.BackgroundColor3 = Studio.InputBg
+    vp.Ambient = Color3.fromRGB(210, 210, 210)
+    vp.LightColor = Color3.fromRGB(255, 255, 255)
+    vp.LightDirection = Vector3.new(-1, -1, -1)
+    vp.BorderSizePixel = 0
+    vp.ZIndex = 56
+    Instance.new("UICorner", vp).CornerRadius = UDim.new(0, 8)
+    local wasArch = target.Archivable
+    pcall(function() target.Archivable = true end)
+    local okC, clone = pcall(function() return target:Clone() end)
+    pcall(function() target.Archivable = wasArch end)
+    if not (okC and clone) then
+        local tp = GetTargetPart(target)
+        if tp then
+            local wa = tp.Archivable
+            pcall(function() tp.Archivable = true end)
+            okC, clone = pcall(function() return tp:Clone() end)
+            pcall(function() tp.Archivable = wa end)
+        end
+    end
+    local alive = true
+    if okC and clone then
+        clone.Parent = vp
+        local sz = Vector3.new(4, 4, 4)
+        if clone:IsA("Model") then
+            pcall(function() clone:PivotTo(CFrame.new(0, 0, 0)) end)
+            local okB, _, bsz = pcall(function() return clone:GetBoundingBox() end)
+            if okB and bsz then sz = bsz end
+        elseif clone:IsA("BasePart") then
+            clone.CFrame = CFrame.new(0, 0, 0)
+            sz = clone.Size
+        else
+            local p = GetTargetPart(clone)
+            if p then
+                p.CFrame = CFrame.new(0, 0, 0)
+                sz = p.Size
+            end
+        end
+        local dist = math.max(sz.X, sz.Y, sz.Z, 2) * 1.65
+        local vCam = Instance.new("Camera", vp)
+        vCam.FieldOfView = 50
+        vp.CurrentCamera = vCam
+        local ang = 0
+        task.spawn(function()
+            while alive and win.Parent do
+                ang += 0.02
+                vCam.CFrame = CFrame.lookAt(Vector3.new(math.cos(ang) * dist, dist * 0.45, math.sin(ang) * dist), Vector3.new(0, 0, 0))
+                task.wait(0.016)
+            end
+        end)
+    end
+    cls.MouseButton1Click:Connect(function()
+        alive = false
+        win:Destroy()
+    end)
+end, function() return selectedInst ~= nil and GetTargetPart(selectedInst) ~= nil end)
+
+local scriptSep = MakeCtxSep()
+local viewScriptBtn = MakeCtxItem("View Script", "", Color3.fromRGB(120, 185, 255), function()
+    local target = selectedInst
+    if target and target:IsA("LuaSourceContainer") and OpenNotepad then
+        task.spawn(OpenNotepad, target)
+    end
+end)
+local decompCopyBtn = MakeCtxItem("Decompile & Copy", "", Color3.fromRGB(192, 132, 252), function()
+    if selectedInst and selectedInst:IsA("LuaSourceContainer") and decompile then
+        local ok, src = pcall(decompile, selectedInst)
+        if ok and type(src) == "string" and setclipboard then pcall(setclipboard, src) end
+    end
+end)
+local remoteSep = MakeCtxSep()
+local copyRemoteBtn = MakeCtxItem("Copy Remote Call", "", Color3.fromRGB(130, 230, 175), function()
+    if selectedInst and (selectedInst:IsA("RemoteEvent") or selectedInst:IsA("RemoteFunction")) and setclipboard then
+        local meth = selectedInst:IsA("RemoteEvent") and ":FireServer()" or ":InvokeServer()"
+        pcall(setclipboard, GetPath(selectedInst) .. meth)
+    end
+end)
+MakeCtxSep()
+MakeCtxItem("Save Instance...", "", Color3.fromRGB(160, 210, 255), function()
+    local sw = Instance.new("Frame")
+    sw.Size = UDim2.new(0, 260, 0, 218)
+    sw.Position = UDim2.new(0.5, -130, 0.5, -109)
+    sw.BackgroundColor3 = Studio.PanelBg
+    sw.BackgroundTransparency = 0.02
+    sw.BorderSizePixel = 0
+    sw.ZIndex = 62
+    sw.ClipsDescendants = true
+    sw.Parent = ScreenGui
+    Instance.new("UICorner", sw).CornerRadius = UDim.new(0, 10)
+    local swStroke = Instance.new("UIStroke", sw)
+    swStroke.Color = Studio.Border
+    swStroke.Thickness = 1
+
+    local hdr = Instance.new("Frame", sw)
+    hdr.Size = UDim2.new(1, 0, 0, 28)
+    hdr.BackgroundTransparency = 1
+    hdr.ZIndex = 63
+    local ttl = Instance.new("TextLabel", hdr)
+    ttl.Size = UDim2.new(1, -36, 1, 0)
+    ttl.Position = UDim2.new(0, 12, 0, 0)
+    ttl.BackgroundTransparency = 1
+    ttl.Font = Enum.Font.GothamMedium
+    ttl.TextSize = 12
+    ttl.TextColor3 = Studio.Text
+    ttl.TextXAlignment = Enum.TextXAlignment.Left
+    ttl.Text = "Save Instance  •  NOXEN"
+    ttl.ZIndex = 64
+
+    local xb = Instance.new("TextButton", hdr)
+    xb.Size = UDim2.new(0, 24, 0, 24)
+    xb.Position = UDim2.new(1, -28, 0.5, -12)
+    xb.BackgroundTransparency = 1
+    xb.Text = ""
+    xb.AutoButtonColor = false
+    xb.ZIndex = 64
+    local xIc = Instance.new("ImageLabel", xb)
+    xIc.Size = UDim2.new(0, 12, 0, 12)
+    xIc.Position = UDim2.new(0.5, -6, 0.5, -6)
+    xIc.BackgroundTransparency = 1
+    xIc.Image = "rbxassetid://10747384394"
+    xIc.ImageColor3 = Studio.SubText
+    xIc.ZIndex = 65
+    xb.MouseEnter:Connect(function()
+        TweenService:Create(xIc, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(245, 98, 112) }):Play()
+    end)
+    xb.MouseLeave:Connect(function()
+        TweenService:Create(xIc, TweenInfo.new(0.15), { ImageColor3 = Studio.SubText }):Play()
+    end)
+
+    local swConns = {}
+    local swDrag, swDS, swDO = false, nil, nil
+    hdr.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            swDrag = true
+            swDS = inp.Position
+            swDO = Vector2.new(sw.AbsolutePosition.X, sw.AbsolutePosition.Y)
+        end
+    end)
+    table.insert(swConns, UserInputService.InputChanged:Connect(function(inp)
+        if swDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local d = inp.Position - swDS
+            sw.Position = UDim2.new(0, math.max(0, swDO.X + d.X), 0, math.max(0, swDO.Y + d.Y))
+        end
+    end))
+    table.insert(swConns, UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            swDrag = false
+        end
+    end))
+    local function closeSw()
+        for _, c in ipairs(swConns) do pcall(function() c:Disconnect() end) end
+        table.clear(swConns)
+        if sw and sw.Parent then sw:Destroy() end
+    end
+    xb.MouseButton1Click:Connect(closeSw)
+
+    local nameBox = Instance.new("TextBox", sw)
+    nameBox.Size = UDim2.new(1, -20, 0, 26)
+    nameBox.Position = UDim2.new(0, 10, 0, 32)
+    nameBox.BackgroundColor3 = Studio.InputBg
+    nameBox.BorderSizePixel = 0
+    nameBox.Font = Enum.Font.Gotham
+    nameBox.TextSize = 12
+    nameBox.TextColor3 = Studio.Text
+    nameBox.PlaceholderText = "File name..."
+    nameBox.PlaceholderColor3 = Studio.SubText
+    nameBox.Text = "Noxen_" .. tostring(game.PlaceId)
+    nameBox.ClearTextOnFocus = false
+    nameBox.TextXAlignment = Enum.TextXAlignment.Left
+    nameBox.ZIndex = 63
+    Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 6)
+    Instance.new("UIStroke", nameBox).Color = Studio.Border
+    local nbPad = Instance.new("UIPadding", nameBox)
+    nbPad.PaddingLeft = UDim.new(0, 8)
+    nbPad.PaddingRight = UDim.new(0, 8)
+
+    local opts = { Decompile = true, SaveTerrain = true, SavePlayers = false }
+    local function mkChk(label, key, y)
+        local row = Instance.new("TextButton", sw)
+        row.Size = UDim2.new(1, -20, 0, 26)
+        row.Position = UDim2.new(0, 10, 0, y)
+        row.BackgroundColor3 = Studio.CatBg
+        row.BorderSizePixel = 0
+        row.Text = ""
+        row.AutoButtonColor = false
+        row.ZIndex = 63
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+        local rLbl = Instance.new("TextLabel", row)
+        rLbl.Size = UDim2.new(1, -34, 1, 0)
+        rLbl.Position = UDim2.new(0, 10, 0, 0)
+        rLbl.BackgroundTransparency = 1
+        rLbl.Font = Enum.Font.Gotham
+        rLbl.TextSize = 12
+        rLbl.TextColor3 = Studio.Text
+        rLbl.TextXAlignment = Enum.TextXAlignment.Left
+        rLbl.Text = label
+        rLbl.ZIndex = 64
+
+        local box = Instance.new("Frame", row)
+        box.Size = UDim2.new(0, 16, 0, 16)
+        box.Position = UDim2.new(1, -24, 0.5, -8)
+        box.BorderSizePixel = 0
+        box.ZIndex = 64
+        Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+        local bStroke = Instance.new("UIStroke", box)
+        bStroke.Thickness = 1
+        local tick = Instance.new("TextLabel", box)
+        tick.Size = UDim2.new(1, 0, 1, 0)
+        tick.BackgroundTransparency = 1
+        tick.Font = Enum.Font.GothamBold
+        tick.TextSize = 11
+        tick.TextColor3 = Color3.fromRGB(12, 16, 24)
+        tick.ZIndex = 65
+
+        local function upd()
+            local on = opts[key]
+            box.BackgroundColor3 = on and Studio.CheckOn or Studio.InputBg
+            bStroke.Color = on and Studio.CheckOn or Studio.Border
+            tick.Text = on and "✓" or ""
+        end
+        upd()
+        row.MouseEnter:Connect(function() row.BackgroundColor3 = Studio.RowHover end)
+        row.MouseLeave:Connect(function() row.BackgroundColor3 = Studio.CatBg end)
+        row.MouseButton1Click:Connect(function() opts[key] = not opts[key]; upd() end)
+    end
+    mkChk("Decompile Scripts", "Decompile", 64)
+    mkChk("Save Terrain", "SaveTerrain", 94)
+    mkChk("Save Players", "SavePlayers", 124)
+
+    local hint = Instance.new("TextLabel", sw)
+    hint.Size = UDim2.new(1, -20, 0, 16)
+    hint.Position = UDim2.new(0, 10, 0, 154)
+    hint.BackgroundTransparency = 1
+    hint.Font = Enum.Font.Gotham
+    hint.TextSize = 10.5
+    hint.TextColor3 = Studio.SubText
+    hint.TextXAlignment = Enum.TextXAlignment.Center
+    hint.Text = "Saves to executor workspace/ folder (.rbxl)"
+    hint.ZIndex = 63
+
+    local goBtn = Instance.new("TextButton", sw)
+    goBtn.Size = UDim2.new(1, -20, 0, 28)
+    goBtn.Position = UDim2.new(0, 10, 1, -38)
+    goBtn.BackgroundColor3 = Studio.Accent
+    goBtn.BorderSizePixel = 0
+    goBtn.Font = Enum.Font.GothamMedium
+    goBtn.TextSize = 12
+    goBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    goBtn.Text = saveinstance and "Save Game" or "saveinstance unavailable"
+    goBtn.AutoButtonColor = false
+    goBtn.ZIndex = 63
+    Instance.new("UICorner", goBtn).CornerRadius = UDim.new(0, 6)
+    goBtn.MouseButton1Click:Connect(function()
+        if not saveinstance then return end
+        local fn = string.gsub(nameBox.Text ~= "" and nameBox.Text or ("Noxen_" .. tostring(game.PlaceId)), "[^%w_%-]", "_")
+        opts.FileName = fn
+        goBtn.Text = "Saving..."
+        task.spawn(function()
+            local ok, err = pcall(saveinstance, opts)
+            if sw and sw.Parent then
+                goBtn.Text = ok and "Saved!" or ("Err: " .. tostring(err))
+                task.delay(2, closeSw)
+            end
+        end)
+    end)
+end)
+
+local function OpenContextMenu()
+    local isScr = selectedInst ~= nil and selectedInst:IsA("LuaSourceContainer")
+    local isRem = selectedInst ~= nil and (selectedInst:IsA("RemoteEvent") or selectedInst:IsA("RemoteFunction"))
+    scriptSep.Visible = isScr
+    viewScriptBtn.Visible = isScr
+    decompCopyBtn.Visible = isScr
+    remoteSep.Visible = isRem
+    copyRemoteBtn.Visible = isRem
+    for _, it in ipairs(ctxItems) do
+        if it.cond then it.setEnabled(it.cond()) else it.setEnabled(true) end
+    end
+    local mPos = UserInputService:GetMouseLocation()
+    local inset = game:GetService("GuiService"):GetGuiInset()
+    local mx = mPos.X
+    local my = mPos.Y - (ScreenGui.IgnoreGuiInset and 0 or inset.Y)
+    local cam = workspace.CurrentCamera
+    local vw = cam and cam.ViewportSize.X or 1280
+    local vh = cam and cam.ViewportSize.Y or 720
+    ContextMenu.Visible = true
+    local mh = ContextMenu.AbsoluteSize.Y
+    local px = math.clamp(mx, 4, vw - 228)
+    local py = math.clamp(my, 4, math.max(4, vh - mh - 8))
+    ContextMenu.Position = UDim2.new(0, px, 0, py)
+end
+
+local function RunCtx(name)
+    local it = ctxByName[name]
+    if not it then return end
+    if it.cond and not it.cond() then return end
+    ContextMenu.Visible = false
+    it.cb()
+end
+
+Track(UserInputService.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 and ContextMenu.Visible then
+        local p = inp.Position
+        local ap = ContextMenu.AbsolutePosition
+        local as = ContextMenu.AbsoluteSize
+        local inside = (p.X >= ap.X and p.X <= ap.X + as.X and p.Y >= ap.Y and p.Y <= ap.Y + as.Y)
+        if not inside then
+            ContextMenu.Visible = false
+        end
+        return
+    end
+    if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    if UserInputService:GetFocusedTextBox() then return end
+    if not isOpen or not selectedInst then return end
+    local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+    local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+    local alt = UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) or UserInputService:IsKeyDown(Enum.KeyCode.RightAlt)
+    local kc = inp.KeyCode
+    if ctrl and shift and kc == Enum.KeyCode.V then
+        RunCtx("Paste Into")
+    elseif ctrl and alt and kc == Enum.KeyCode.G then
+        RunCtx("Group As a Folder")
+    elseif ctrl and kc == Enum.KeyCode.X then
+        RunCtx("Cut")
+    elseif ctrl and kc == Enum.KeyCode.C then
+        RunCtx("Copy")
+    elseif ctrl and kc == Enum.KeyCode.D then
+        RunCtx("Duplicate")
+    elseif ctrl and kc == Enum.KeyCode.G then
+        RunCtx("Group As a Model")
+    elseif ctrl and kc == Enum.KeyCode.U then
+        RunCtx("Ungroup")
+    elseif shift and kc == Enum.KeyCode.Delete then
+        RunCtx("Delete Children")
+    elseif kc == Enum.KeyCode.Delete then
+        RunCtx("Delete")
+    elseif kc == Enum.KeyCode.F2 then
+        RunCtx("Rename")
+    elseif not ctrl and not shift and not alt and kc == Enum.KeyCode.F then
+        RunCtx("Zoom to")
+    end
+end))
+
+RenderProps = function()
+    for _, ch in ipairs(PropScroll:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    if not selectedInst then
+        PropHeader.Text = "Properties"
+        return
+    end
+    PropHeader.Text = "Properties - " .. selectedInst.ClassName .. ' "' .. selectedInst.Name .. '"'
+    local q = string.lower(PropSearch.Text or "")
+    local ord = 0
+    local function nextO() ord += 1; return ord end
+
+    local function AddCategory(catName, rows)
+        local visibleRows = {}
+        for _, r in ipairs(rows) do
+            if q == "" or string.find(string.lower(r.name), q, 1, true) then
+                table.insert(visibleRows, r)
+            end
+        end
+        if #visibleRows == 0 then return end
+        local isCol = catCollapsed[catName] == true
+        local hdr = Instance.new("TextButton")
+        hdr.Size = UDim2.new(1, 0, 0, 22)
+        hdr.BackgroundColor3 = Studio.CatBg
+        hdr.BorderSizePixel = 0
+        hdr.Text = ""
+        hdr.AutoButtonColor = false
+        hdr.LayoutOrder = nextO()
+        hdr.Parent = PropScroll
+        local hdrIc = Instance.new("ImageLabel")
+        hdrIc.Size = UDim2.new(0, 11, 0, 11)
+        hdrIc.Position = UDim2.new(0, 7, 0.5, -5.5)
+        hdrIc.BackgroundTransparency = 1
+        hdrIc.Image = "rbxassetid://10709790948"
+        hdrIc.ImageColor3 = Studio.SubText
+        hdrIc.Rotation = isCol and -90 or 0
+        hdrIc.Parent = hdr
+        local hdrLbl = Instance.new("TextLabel")
+        hdrLbl.Size = UDim2.new(1, -26, 1, 0)
+        hdrLbl.Position = UDim2.new(0, 22, 0, 0)
+        hdrLbl.BackgroundTransparency = 1
+        hdrLbl.Font = Enum.Font.SourceSansBold
+        hdrLbl.TextSize = 13.5
+        hdrLbl.TextColor3 = Studio.Text
+        hdrLbl.TextXAlignment = Enum.TextXAlignment.Left
+        hdrLbl.Text = catName
+        hdrLbl.Parent = hdr
+        hdr.MouseButton1Click:Connect(function()
+            catCollapsed[catName] = not catCollapsed[catName]
+            RenderProps()
+        end)
+        if isCol then return end
+
+        for _, r in ipairs(visibleRows) do
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, 0, 0, 21)
+            row.BackgroundColor3 = Studio.PanelBg
+            row.BackgroundTransparency = 0.25
+            row.BorderSizePixel = 0
+            row.LayoutOrder = nextO()
+            row.Parent = PropScroll
+            local bLine = Instance.new("Frame", row)
+            bLine.Size = UDim2.new(1, 0, 0, 1)
+            bLine.Position = UDim2.new(0, 0, 1, -1)
+            bLine.BackgroundColor3 = Studio.Divider
+            bLine.BorderSizePixel = 0
+            local vLine = Instance.new("Frame", row)
+            vLine.Size = UDim2.new(0, 1, 1, 0)
+            vLine.Position = UDim2.new(0.48, 0, 0, 0)
+            vLine.BackgroundColor3 = Studio.Divider
+            vLine.BorderSizePixel = 0
+
+            local kLbl = Instance.new("TextLabel")
+            kLbl.Size = UDim2.new(0.48, -16, 1, 0)
+            kLbl.Position = UDim2.new(0, 16, 0, 0)
+            kLbl.BackgroundTransparency = 1
+            kLbl.Font = Enum.Font.SourceSans
+            kLbl.TextSize = 13.5
+            kLbl.TextColor3 = r.readOnly and Studio.ReadOnly or Studio.Text
+            kLbl.TextXAlignment = Enum.TextXAlignment.Left
+            kLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            kLbl.Text = r.name
+            kLbl.Parent = row
+
+            if r.kind == "bool" then
+                local chk = Instance.new("TextButton")
+                chk.Size = UDim2.new(0, 14, 0, 14)
+                chk.Position = UDim2.new(0.48, 8, 0.5, -7)
+                chk.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+                chk.BorderSizePixel = 0
+                chk.Text = ""
+                chk.AutoButtonColor = false
+                chk.Parent = row
+                Instance.new("UICorner", chk).CornerRadius = UDim.new(0, 2)
+                if r.val then
+                    local chkIc = Instance.new("ImageLabel")
+                    chkIc.Size = UDim2.new(0, 11, 0, 11)
+                    chkIc.Position = UDim2.new(0.5, -5.5, 0.5, -5.5)
+                    chkIc.BackgroundTransparency = 1
+                    chkIc.Image = "rbxassetid://10709790644"
+                    chkIc.ImageColor3 = Color3.fromRGB(64, 168, 255)
+                    chkIc.Parent = chk
+                end
+                local chkS = Instance.new("UIStroke", chk)
+                chkS.Color = Color3.fromRGB(70, 70, 78)
+                chkS.Thickness = 1
+                if not r.readOnly and r.onSet then
+                    chk.MouseButton1Click:Connect(function()
+                        local nv = not r.val
+                        pcall(r.onSet, nv)
+                        RenderProps()
+                    end)
+                end
+            elseif not r.readOnly and r.onSet then
+                local tb = Instance.new("TextBox")
+                tb.Size = UDim2.new(0.52, -10, 1, 0)
+                tb.Position = UDim2.new(0.48, 6, 0, 0)
+                tb.BackgroundTransparency = 1
+                tb.Font = Enum.Font.SourceSans
+                tb.TextSize = 13.5
+                tb.TextColor3 = Studio.Text
+                tb.TextXAlignment = Enum.TextXAlignment.Left
+                tb.Text = tostring(r.val)
+                tb.ClearTextOnFocus = false
+                tb.Parent = row
+                tb.FocusLost:Connect(function()
+                    pcall(r.onSet, tb.Text)
+                    RenderProps()
+                end)
+            else
+                local vl = Instance.new("TextLabel")
+                vl.Size = UDim2.new(0.52, -10, 1, 0)
+                vl.Position = UDim2.new(0.48, 6, 0, 0)
+                vl.BackgroundTransparency = 1
+                vl.Font = Enum.Font.SourceSans
+                vl.TextSize = 13.5
+                vl.TextColor3 = Studio.ReadOnly
+                vl.TextXAlignment = Enum.TextXAlignment.Left
+                vl.TextTruncate = Enum.TextTruncate.AtEnd
+                vl.Text = tostring(r.val)
+                vl.Parent = row
+            end
+        end
+    end
+
+    local inst = selectedInst
+    local function fmtVal(v)
+        local okF, out = pcall(function()
+            local t = typeof(v)
+            if t == "Vector3" then return string.format("%.2f, %.2f, %.2f", v.X, v.Y, v.Z)
+            elseif t == "Vector2" then return string.format("%.2f, %.2f", v.X, v.Y)
+            elseif t == "Color3" then return string.format("%d, %d, %d", math.floor(v.R * 255 + 0.5), math.floor(v.G * 255 + 0.5), math.floor(v.B * 255 + 0.5))
+            elseif t == "ColorSequence" then return "<ColorSequence>"
+            elseif t == "NumberSequence" then return "<NumberSequence>"
+            elseif t == "NumberRange" then return string.format("%.3g, %.3g", v.Min, v.Max)
+            elseif t == "UDim2" then return string.format("{%.2g, %d}, {%.2g, %d}", v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset)
+            elseif t == "CFrame" then return string.format("%.1f, %.1f, %.1f", v.X, v.Y, v.Z)
+            elseif t == "Instance" then return v.Name
+            elseif t == "EnumItem" then return v.Name
+            elseif t == "number" then
+                if math.floor(v) == v and math.abs(v) < 1e15 then return string.format("%.0f", v) end
+                return string.format("%.4g", v)
+            end
+            return tostring(v)
+        end)
+        return okF and tostring(out) or "?"
+    end
+
+    local byCat = {}
+    local catOrder = {}
+    local usedReflection = false
+    local okRef, refSvc = pcall(function() return game:GetService("ReflectionService") end)
+    if okRef and refSvc and refSvc.GetPropertiesOfClass then
+        local okList, propList = pcall(function() return refSvc:GetPropertiesOfClass(inst.ClassName) end)
+        if okList and type(propList) == "table" and #propList > 0 then
+            usedReflection = true
+            local seenProps = {}
+            for _, info in ipairs(propList) do
+                local pName = info.Name
+                if pName and not string.match(pName, "^[a-z]") and not seenProps[pName] then
+                    seenProps[pName] = true
+                    local okV, val = pcall(function() return inst[pName] end)
+                    if okV and val ~= nil then
+                        local cat = (info.Display and info.Display.Category) or "Data"
+                        if not byCat[cat] then
+                            byCat[cat] = {}
+                            table.insert(catOrder, cat)
+                        end
+                        local canWrite = (info.Permits == nil) or (info.Permits.Write ~= nil)
+                        local vt = typeof(val)
+                        local isSupported = (vt == "boolean" or vt == "number" or vt == "string" or vt == "Vector3" or vt == "Vector2" or vt == "Color3" or vt == "UDim2" or vt == "EnumItem")
+                        local ro = (not canWrite) or (not isSupported)
+                        if vt == "boolean" then
+                            table.insert(byCat[cat], { name = pName, kind = "bool", val = val, readOnly = ro, onSet = function(nv) inst[pName] = nv end })
+                        elseif vt == "number" then
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = ro, onSet = function(t) local n = tonumber(t); if n then inst[pName] = n end end })
+                        elseif vt == "string" then
+                            table.insert(byCat[cat], { name = pName, val = val, readOnly = ro, onSet = function(t) inst[pName] = t; if pName == "Name" then RenderTree() end end })
+                        elseif vt == "Vector3" then
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = ro, onSet = function(t)
+                                local x, y, z = string.match(t, "([%-%.%d]+)%s*,%s*([%-%.%d]+)%s*,%s*([%-%.%d]+)")
+                                if x and y and z then inst[pName] = Vector3.new(tonumber(x), tonumber(y), tonumber(z)) end
+                            end })
+                        elseif vt == "Vector2" then
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = ro, onSet = function(t)
+                                local x, y = string.match(t, "([%-%.%d]+)%s*,%s*([%-%.%d]+)")
+                                if x and y then inst[pName] = Vector2.new(tonumber(x), tonumber(y)) end
+                            end })
+                        elseif vt == "Color3" then
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = ro, onSet = function(t)
+                                local r, g, b = string.match(t, "(%d+)%s*,%s*(%d+)%s*,%s*(%d+)")
+                                if r and g and b then inst[pName] = Color3.fromRGB(tonumber(r), tonumber(g), tonumber(b)) end
+                            end })
+                        elseif vt == "UDim2" then
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = ro, onSet = function(t)
+                                local xs, xo, ys, yo = string.match(t, "([%-%.%d]+)%s*,%s*([%-%d]+)%s*[,}%s]+([%-%.%d]+)%s*,%s*([%-%d]+)")
+                                if xs and xo and ys and yo then inst[pName] = UDim2.new(tonumber(xs), tonumber(xo), tonumber(ys), tonumber(yo)) end
+                            end })
+                        elseif vt == "EnumItem" then
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = ro, onSet = function(t)
+                                local enumType = val.EnumType
+                                if enumType and enumType[t] then inst[pName] = enumType[t] end
+                            end })
+                        else
+                            table.insert(byCat[cat], { name = pName, val = fmtVal(val), readOnly = true })
+                        end
+                    end
+                end
+            end
+            table.sort(catOrder)
+            for _, cat in ipairs(catOrder) do
+                table.sort(byCat[cat], function(a, b) return a.name < b.name end)
+                AddCategory(cat, byCat[cat])
+            end
+        end
+    end
+
+    if not usedReflection then
+        local PropCatalog = {
+            { cat = "Data", props = { "ClassName", "Name", "Parent", "Value", "Enabled", "Disabled", "UserId", "DisplayName", "AccountAge", "Team", "Health", "MaxHealth", "WalkSpeed", "JumpPower", "Gravity", "PrimaryPart" } },
+            { cat = "Appearance", props = { "Color", "BrickColor", "Material", "Transparency", "Reflectance", "CastShadow", "Visible", "BackgroundColor3", "BackgroundTransparency", "Text", "TextColor3", "TextSize", "Image", "Brightness", "ClockTime" } },
+            { cat = "Transform", props = { "Position", "Orientation", "Size", "CFrame", "AnchorPoint", "Rotation", "FieldOfView" } },
+            { cat = "Behavior", props = { "Archivable", "Anchored", "CanCollide", "CanTouch", "CanQuery", "Massless", "Locked", "ClipsDescendants", "SoundId", "Volume", "Looped", "Playing", "Rate", "Lifetime", "Speed" } },
+        }
+        local readOnlySet = { ClassName = true, Parent = true, UserId = true, AccountAge = true }
+        for _, group in ipairs(PropCatalog) do
+            local rows: { any } = {}
+            for _, propName in ipairs(group.props) do
+                local okP, val = pcall(function() return inst[propName] end)
+                if okP and val ~= nil then
+                    local vt = typeof(val)
+                    local ro = readOnlySet[propName] or (vt ~= "boolean" and vt ~= "number" and vt ~= "string")
+                    if vt == "boolean" then
+                        table.insert(rows, { name = propName, kind = "bool", val = val, readOnly = ro, onSet = function(nv) inst[propName] = nv end })
+                    elseif vt == "number" then
+                        table.insert(rows, { name = propName, val = fmtVal(val), readOnly = ro, onSet = function(t) local n = tonumber(t); if n then inst[propName] = n end end })
+                    elseif vt == "string" then
+                        table.insert(rows, { name = propName, val = val, readOnly = ro, onSet = function(t) inst[propName] = t; if propName == "Name" then RenderTree() end end })
+                    else
+                        table.insert(rows, { name = propName, val = fmtVal(val), readOnly = true })
+                    end
+                end
+            end
+            if #rows > 0 then AddCategory(group.cat, rows) end
+        end
+    end
+
+    local attrRows = {}
+    local okA, attrs = pcall(function() return inst:GetAttributes() end)
+    if okA and type(attrs) == "table" then
+        for ak, av in pairs(attrs) do
+            if type(av) == "boolean" then
+                table.insert(attrRows, { name = tostring(ak), kind = "bool", val = av, onSet = function(v) inst:SetAttribute(ak, v) end })
+            else
+                table.insert(attrRows, { name = tostring(ak), val = tostring(av), onSet = function(t)
+                    if type(av) == "number" then local x = tonumber(t); if x then inst:SetAttribute(ak, x) end
+                    else inst:SetAttribute(ak, t) end
+                end })
+            end
+        end
+    end
+    if #attrRows > 0 then AddCategory("Attributes", attrRows) end
+end
+
+local rootServices = {
+    workspace,
+    Players,
+    CoreGui,
+    game:GetService("Lighting"),
+    game:GetService("MaterialService"),
+    game:GetService("ReplicatedFirst"),
+    game:GetService("ReplicatedStorage"),
+    game:GetService("StarterGui"),
+    game:GetService("StarterPack"),
+    game:GetService("StarterPlayer"),
+    game:GetService("Teams"),
+    game:GetService("SoundService"),
+    game:GetService("TextChatService"),
+}
+
+local lastClickInst, lastClickTime = nil, 0
+local npCount, npTopZ = 0, 60
+local openNotepads = {}
+
+local NP_COMMENT = "#6B7280"
+local NP_KEYWORD = "#F86D7C"
+local NP_STRING = "#ADF195"
+local NP_NUMBER = "#FFC600"
+local NP_BUILTIN = "#84D6F7"
+local LuaKeywords = {}
+for _, k in ipairs({ "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "continue" }) do
+    LuaKeywords[k] = true
+end
+local LuaBuiltins = {}
+for _, k in ipairs({ "game", "workspace", "script", "task", "print", "warn", "pcall", "xpcall", "error", "require", "tostring", "tonumber", "type", "typeof", "pairs", "ipairs", "next", "select", "unpack", "table", "string", "math", "os", "Instance", "Vector3", "Vector2", "CFrame", "Color3", "UDim2", "UDim", "Enum", "wait", "spawn", "delay", "setmetatable", "getmetatable", "rawget", "rawset", "loadstring", "tick" }) do
+    LuaBuiltins[k] = true
+end
+
+local function NpEsc(s)
+    return (string.gsub(string.gsub(string.gsub(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
+end
+
+local function NpHighlightLine(line, st)
+    local out, plain = {}, ""
+    local n = #line
+    local i = 1
+    local function flush()
+        if plain ~= "" then
+            out[#out + 1] = NpEsc(plain)
+            plain = ""
+        end
+    end
+    local function colored(txt, col)
+        flush()
+        out[#out + 1] = '<font color="' .. col .. '">' .. NpEsc(txt) .. "</font>"
+    end
+    while i <= n do
+        if st.ml then
+            local _, e2 = string.find(line, "%]" .. st.eq .. "%]", i)
+            if e2 then
+                colored(string.sub(line, i, e2), st.col)
+                st.ml = false
+                i = e2 + 1
+            else
+                colored(string.sub(line, i), st.col)
+                i = n + 1
+            end
+        else
+            local c = string.sub(line, i, i)
+            local ceq = string.match(line, "^%-%-%[(=*)%[", i)
+            if ceq then
+                st.ml, st.eq, st.col = true, ceq, NP_COMMENT
+                colored(string.sub(line, i, i + #ceq + 3), NP_COMMENT)
+                i = i + #ceq + 4
+            elseif c == "-" and string.sub(line, i + 1, i + 1) == "-" then
+                colored(string.sub(line, i), NP_COMMENT)
+                i = n + 1
+            else
+                local seq = string.match(line, "^%[(=*)%[", i)
+                if seq then
+                    st.ml, st.eq, st.col = true, seq, NP_STRING
+                    colored(string.sub(line, i, i + #seq + 1), NP_STRING)
+                    i = i + #seq + 2
+                elseif c == '"' or c == "'" then
+                    local j = i + 1
+                    while j <= n do
+                        local ch = string.sub(line, j, j)
+                        if ch == "\\" then j = j + 2
+                        elseif ch == c then break
+                        else j = j + 1 end
+                    end
+                    colored(string.sub(line, i, math.min(j, n)), NP_STRING)
+                    i = j + 1
+                else
+                    local word = string.match(line, "^[%a_][%w_]*", i)
+                    if word then
+                        if LuaKeywords[word] then colored(word, NP_KEYWORD)
+                        elseif LuaBuiltins[word] then colored(word, NP_BUILTIN)
+                        else plain = plain .. word end
+                        i = i + #word
+                    else
+                        local num = string.match(line, "^%d[%w%.]*", i)
+                        if num then
+                            colored(num, NP_NUMBER)
+                            i = i + #num
+                        else
+                            plain = plain .. c
+                            i = i + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    flush()
+    return table.concat(out)
+end
+
+local function NpRender(scroll, source, tok, myTok)
+    for _, ch in ipairs(scroll:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    source = string.gsub(source, "\r\n", "\n")
+    source = string.gsub(source, "\t", "    ")
+    local lines = string.split(source, "\n")
+    local total = #lines
+    local gutterW = 14 + #tostring(total) * 8
+    local st = { ml = false, eq = "", col = NP_COMMENT }
+    local chunkSize = 40
+    for startIdx = 1, total, chunkSize do
+        if not scroll.Parent or tok.v ~= myTok then return end
+        local endIdx = math.min(startIdx + chunkSize - 1, total)
+        local hl, nums = {}, {}
+        for li = startIdx, endIdx do
+            local ln = lines[li]
+            if #ln > 600 then ln = string.sub(ln, 1, 600) .. " ..." end
+            hl[#hl + 1] = NpHighlightLine(ln, st)
+            nums[#nums + 1] = tostring(li)
+        end
+        local chunk = Instance.new("Frame")
+        chunk.Size = UDim2.new(0, 0, 0, 0)
+        chunk.AutomaticSize = Enum.AutomaticSize.XY
+        chunk.BackgroundTransparency = 1
+        chunk.BorderSizePixel = 0
+        chunk.LayoutOrder = startIdx
+        chunk.Parent = scroll
+        local numLbl = Instance.new("TextLabel")
+        numLbl.Size = UDim2.new(0, gutterW, 0, 0)
+        numLbl.AutomaticSize = Enum.AutomaticSize.Y
+        numLbl.BackgroundTransparency = 1
+        numLbl.Font = Enum.Font.Code
+        numLbl.TextSize = 13
+        numLbl.TextColor3 = Color3.fromRGB(96, 104, 128)
+        numLbl.TextXAlignment = Enum.TextXAlignment.Right
+        numLbl.TextYAlignment = Enum.TextYAlignment.Top
+        numLbl.Text = table.concat(nums, "\n")
+        numLbl.Parent = chunk
+        local codeLbl = Instance.new("TextLabel")
+        codeLbl.Position = UDim2.new(0, gutterW + 12, 0, 0)
+        codeLbl.Size = UDim2.new(0, 0, 0, 0)
+        codeLbl.AutomaticSize = Enum.AutomaticSize.XY
+        codeLbl.BackgroundTransparency = 1
+        codeLbl.Font = Enum.Font.Code
+        codeLbl.TextSize = 13
+        codeLbl.TextColor3 = Color3.fromRGB(220, 224, 236)
+        codeLbl.TextXAlignment = Enum.TextXAlignment.Left
+        codeLbl.TextYAlignment = Enum.TextYAlignment.Top
+        codeLbl.TextWrapped = false
+        codeLbl.RichText = true
+        codeLbl.Text = table.concat(hl, "\n")
+        codeLbl.Parent = chunk
+        if ((startIdx - 1) / chunkSize) % 6 == 5 then task.wait() end
+    end
+end
+
+OpenNotepad = function(inst)
+    npCount += 1
+    npTopZ += 1
+    local conns = {}
+    local source = "-- Decompiling " .. inst.Name .. "..."
+    local editing = false
+    local tok = { v = 0 }
+
+    local win = Instance.new("Frame")
+    win.Name = "NoxenNotepad"
+    win.Size = UDim2.new(0, 560, 0, 420)
+    local off = ((npCount - 1) % 6) * 26
+    win.Position = UDim2.new(0.5, -280 + off, 0.5, -196 + off)
+    win.BackgroundColor3 = Studio.PanelBg
+    win.BackgroundTransparency = 0.03
+    win.BorderSizePixel = 0
+    win.ClipsDescendants = true
+    win.ZIndex = npTopZ
+    win.Parent = ScreenGui
+    Instance.new("UICorner", win).CornerRadius = UDim.new(0, 10)
+    local wStroke = Instance.new("UIStroke", win)
+    wStroke.Color = Studio.Border
+    wStroke.Thickness = 1
+    TweenService:Create(win, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0.5, -280 + off, 0.5, -210 + off)
+    }):Play()
+
+    local function bringFront()
+        npTopZ += 1
+        win.ZIndex = npTopZ
+    end
+    win.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            bringFront()
+        end
+    end)
+
+    local titleBar = Instance.new("Frame")
+    titleBar.Size = UDim2.new(1, 0, 0, 28)
+    titleBar.BackgroundTransparency = 1
+    titleBar.Parent = win
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Size = UDim2.new(0.5, -10, 1, 0)
+    titleLbl.Position = UDim2.new(0, 10, 0, 0)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Font = Enum.Font.GothamMedium
+    titleLbl.TextSize = 12.5
+    titleLbl.TextColor3 = Studio.Text
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    titleLbl.Text = "Notepad  •  " .. inst.Name
+    titleLbl.Parent = titleBar
+
+    local statusLbl = Instance.new("TextLabel")
+    statusLbl.Size = UDim2.new(0.5, -84, 1, 0)
+    statusLbl.Position = UDim2.new(0.5, 0, 0, 0)
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Font = Enum.Font.GothamMedium
+    statusLbl.TextSize = 11
+    statusLbl.TextColor3 = Color3.fromRGB(110, 230, 160)
+    statusLbl.TextXAlignment = Enum.TextXAlignment.Right
+    statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    statusLbl.Text = ""
+    statusLbl.Parent = titleBar
+    local statusToken = 0
+    local function setStatus(msg, col)
+        statusToken += 1
+        local my = statusToken
+        statusLbl.TextColor3 = col or Color3.fromRGB(110, 230, 160)
+        statusLbl.Text = msg
+        task.delay(2.4, function()
+            if statusToken == my and statusLbl.Parent then statusLbl.Text = "" end
+        end)
+    end
+
+    local findBtn = Instance.new("TextButton")
+    findBtn.Size = UDim2.new(0, 38, 0, 18)
+    findBtn.Position = UDim2.new(1, -72, 0.5, -9)
+    findBtn.BackgroundColor3 = Studio.CatBg
+    findBtn.BorderSizePixel = 0
+    findBtn.Font = Enum.Font.GothamMedium
+    findBtn.TextSize = 10.5
+    findBtn.TextColor3 = Studio.SubText
+    findBtn.Text = "Find"
+    findBtn.AutoButtonColor = false
+    findBtn.Parent = titleBar
+    Instance.new("UICorner", findBtn).CornerRadius = UDim.new(0, 5)
+    local fbStroke = Instance.new("UIStroke", findBtn)
+    fbStroke.Color = Studio.Border
+    fbStroke.Thickness = 1
+    fbStroke.Transparency = 0.25
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 24, 0, 22)
+    closeBtn.Position = UDim2.new(1, -28, 0.5, -11)
+    closeBtn.BackgroundTransparency = 1
+    closeBtn.Text = ""
+    closeBtn.AutoButtonColor = false
+    closeBtn.Parent = titleBar
+    local closeIc = Instance.new("ImageLabel")
+    closeIc.Size = UDim2.new(0, 13, 0, 13)
+    closeIc.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+    closeIc.BackgroundTransparency = 1
+    closeIc.Image = "rbxassetid://10747384394"
+    closeIc.ImageColor3 = Studio.SubText
+    closeIc.Parent = closeBtn
+    closeBtn.MouseEnter:Connect(function()
+        TweenService:Create(closeIc, TweenInfo.new(0.15), { ImageColor3 = Color3.fromRGB(245, 98, 112) }):Play()
+    end)
+    closeBtn.MouseLeave:Connect(function()
+        TweenService:Create(closeIc, TweenInfo.new(0.15), { ImageColor3 = Studio.SubText }):Play()
+    end)
+    local npEntry = { inst = inst, win = win, getSource = function() return source end }
+    table.insert(openNotepads, npEntry)
+    local function closeWin()
+        for i, v in ipairs(openNotepads) do
+            if v == npEntry then table.remove(openNotepads, i) break end
+        end
+        tok.v += 1
+        for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+        table.clear(conns)
+        local tw = TweenService:Create(win, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = UDim2.new(win.Position.X.Scale, win.Position.X.Offset, win.Position.Y.Scale, win.Position.Y.Offset + 16)
+        })
+        tw:Play()
+        task.delay(0.19, function()
+            if win and win.Parent then win:Destroy() end
+        end)
+    end
+    closeBtn.MouseButton1Click:Connect(closeWin)
+
+    local dragging, dStart, dOrigin = false, nil, nil
+    titleBar.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dStart = inp.Position
+            local abs = win.AbsolutePosition
+            dOrigin = Vector2.new(abs.X, abs.Y)
+        end
+    end)
+    table.insert(conns, UserInputService.InputChanged:Connect(function(inp)
+        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local d = inp.Position - dStart
+            local cam = workspace.CurrentCamera
+            local vw = cam and cam.ViewportSize.X or 1280
+            local vh = cam and cam.ViewportSize.Y or 720
+            local nx = math.clamp(dOrigin.X + d.X, -win.AbsoluteSize.X + 80, vw - 80)
+            local ny = math.clamp(dOrigin.Y + d.Y, 0, vh - 40)
+            win.Position = UDim2.new(0, nx, 0, ny)
+        end
+    end))
+    table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+
+    local toolbar = Instance.new("Frame")
+    toolbar.Size = UDim2.new(1, -12, 0, 26)
+    toolbar.Position = UDim2.new(0, 6, 0, 30)
+    toolbar.BackgroundTransparency = 1
+    toolbar.Parent = win
+
+    local findBar = Instance.new("Frame")
+    findBar.Size = UDim2.new(1, -12, 0, 24)
+    findBar.Position = UDim2.new(0, 6, 0, 60)
+    findBar.BackgroundColor3 = Studio.CatBg
+    findBar.BorderSizePixel = 0
+    findBar.Visible = false
+    findBar.Parent = win
+    Instance.new("UICorner", findBar).CornerRadius = UDim.new(0, 6)
+    Instance.new("UIStroke", findBar).Color = Studio.Border
+    local findBox = Instance.new("TextBox", findBar)
+    findBox.Size = UDim2.new(1, -110, 1, 0)
+    findBox.Position = UDim2.new(0, 8, 0, 0)
+    findBox.BackgroundTransparency = 1
+    findBox.Font = Enum.Font.Gotham
+    findBox.TextSize = 11.5
+    findBox.TextColor3 = Studio.Text
+    findBox.PlaceholderText = "Find in script..."
+    findBox.PlaceholderColor3 = Studio.SubText
+    findBox.Text = ""
+    findBox.ClearTextOnFocus = false
+    findBox.TextXAlignment = Enum.TextXAlignment.Left
+    local findCount = Instance.new("TextLabel", findBar)
+    findCount.Size = UDim2.new(0, 44, 1, 0)
+    findCount.Position = UDim2.new(1, -100, 0, 0)
+    findCount.BackgroundTransparency = 1
+    findCount.Font = Enum.Font.Gotham
+    findCount.TextSize = 11
+    findCount.TextColor3 = Studio.SubText
+    findCount.Text = "0/0"
+    local prevBtn = Instance.new("TextButton", findBar)
+    prevBtn.Size = UDim2.new(0, 22, 0, 18)
+    prevBtn.Position = UDim2.new(1, -52, 0.5, -9)
+    prevBtn.BackgroundColor3 = Studio.PanelBg
+    prevBtn.Font = Enum.Font.GothamBold
+    prevBtn.TextSize = 11
+    prevBtn.TextColor3 = Studio.Text
+    prevBtn.Text = "<"
+    Instance.new("UICorner", prevBtn).CornerRadius = UDim.new(0, 4)
+    local nextBtn = Instance.new("TextButton", findBar)
+    nextBtn.Size = UDim2.new(0, 22, 0, 18)
+    nextBtn.Position = UDim2.new(1, -26, 0.5, -9)
+    nextBtn.BackgroundColor3 = Studio.PanelBg
+    nextBtn.Font = Enum.Font.GothamBold
+    nextBtn.TextSize = 11
+    nextBtn.TextColor3 = Studio.Text
+    nextBtn.Text = ">"
+    Instance.new("UICorner", nextBtn).CornerRadius = UDim.new(0, 4)
+
+    local function makeBar(parent, idx, count, label, cb)
+        local gap = 4
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1 / count, -(gap * (count - 1)) / count, 1, 0)
+        b.Position = UDim2.new((idx - 1) / count, ((idx - 1) * gap) / count, 0, 0)
+        b.BackgroundColor3 = Studio.CatBg
+        b.BorderSizePixel = 0
+        b.Font = Enum.Font.GothamMedium
+        b.TextSize = 11.5
+        b.TextColor3 = Studio.Text
+        b.Text = label
+        b.AutoButtonColor = false
+        b.Parent = parent
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        local bs = Instance.new("UIStroke", b)
+        bs.Color = Studio.Border
+        bs.Thickness = 1
+        bs.Transparency = 0.25
+        bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        b.MouseEnter:Connect(function()
+            TweenService:Create(b, TweenInfo.new(0.14), { BackgroundColor3 = Studio.RowHover }):Play()
+        end)
+        b.MouseLeave:Connect(function()
+            TweenService:Create(b, TweenInfo.new(0.14), { BackgroundColor3 = Studio.CatBg }):Play()
+        end)
+        b.MouseButton1Click:Connect(function() cb(b) end)
+        return b
+    end
+
+    local viewScroll = Instance.new("ScrollingFrame")
+    viewScroll.Size = UDim2.new(1, -12, 1, -68)
+    viewScroll.Position = UDim2.new(0, 6, 0, 62)
+    viewScroll.BackgroundColor3 = Studio.InputBg
+    viewScroll.BorderSizePixel = 0
+    viewScroll.ScrollBarThickness = 6
+    viewScroll.ScrollBarImageColor3 = Color3.fromRGB(90, 96, 120)
+    viewScroll.ScrollingDirection = Enum.ScrollingDirection.XY
+    viewScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    viewScroll.AutomaticCanvasSize = Enum.AutomaticSize.XY
+    viewScroll.Parent = win
+    Instance.new("UICorner", viewScroll).CornerRadius = UDim.new(0, 8)
+    local vsStroke = Instance.new("UIStroke", viewScroll)
+    vsStroke.Color = Studio.Border
+    vsStroke.Thickness = 1
+    vsStroke.Transparency = 0.35
+    local vsLayout = Instance.new("UIListLayout", viewScroll)
+    vsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    vsLayout.Padding = UDim.new(0, 0)
+    local vsPad = Instance.new("UIPadding", viewScroll)
+    vsPad.PaddingTop = UDim.new(0, 4)
+    vsPad.PaddingBottom = UDim.new(0, 4)
+
+    local editScroll = Instance.new("ScrollingFrame")
+    editScroll.Size = viewScroll.Size
+    editScroll.Position = viewScroll.Position
+    editScroll.BackgroundColor3 = Studio.InputBg
+    editScroll.BorderSizePixel = 0
+    editScroll.ScrollBarThickness = 6
+    editScroll.ScrollBarImageColor3 = Color3.fromRGB(90, 96, 120)
+    editScroll.ScrollingDirection = Enum.ScrollingDirection.XY
+    editScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    editScroll.AutomaticCanvasSize = Enum.AutomaticSize.XY
+    editScroll.Visible = false
+    editScroll.Parent = win
+    Instance.new("UICorner", editScroll).CornerRadius = UDim.new(0, 8)
+    local esStroke = Instance.new("UIStroke", editScroll)
+    esStroke.Color = Studio.Border
+    esStroke.Thickness = 1
+    esStroke.Transparency = 0.35
+    local editBox = Instance.new("TextBox")
+    editBox.Size = UDim2.new(1, -12, 0, 0)
+    editBox.AutomaticSize = Enum.AutomaticSize.XY
+    editBox.Position = UDim2.new(0, 6, 0, 6)
+    editBox.BackgroundTransparency = 1
+    editBox.Font = Enum.Font.Code
+    editBox.TextSize = 13
+    editBox.TextColor3 = Color3.fromRGB(220, 224, 236)
+    editBox.TextXAlignment = Enum.TextXAlignment.Left
+    editBox.TextYAlignment = Enum.TextYAlignment.Top
+    editBox.MultiLine = true
+    editBox.ClearTextOnFocus = false
+    editBox.TextWrapped = false
+    editBox.Text = ""
+    editBox.Parent = editScroll
+
+    local findMatches, findIdx = {}, 0
+    local function syncScrollBounds()
+        if findBar.Visible then
+            viewScroll.Size = UDim2.new(1, -12, 1, -96)
+            viewScroll.Position = UDim2.new(0, 6, 0, 88)
+        else
+            viewScroll.Size = UDim2.new(1, -12, 1, -68)
+            viewScroll.Position = UDim2.new(0, 6, 0, 62)
+        end
+        editScroll.Size = viewScroll.Size
+        editScroll.Position = viewScroll.Position
+    end
+    local function jumpMatch(delta)
+        if #findMatches == 0 then
+            findCount.Text = "0/0"
+            return
+        end
+        findIdx = ((findIdx - 1 + delta) % #findMatches) + 1
+        local ln = findMatches[findIdx]
+        findCount.Text = findIdx .. "/" .. #findMatches
+        viewScroll.CanvasPosition = Vector2.new(0, math.max(0, (ln - 3) * 16))
+        setStatus("Line " .. ln)
+    end
+    local function refreshFind()
+        table.clear(findMatches)
+        findIdx = 0
+        local q = string.lower(findBox.Text or "")
+        if q == "" then
+            findCount.Text = "0/0"
+            return
+        end
+        local txt = editing and editBox.Text or source
+        local ln = 0
+        for line in string.gmatch(txt .. "\n", "([^\n]*)\n") do
+            ln += 1
+            if string.find(string.lower(line), q, 1, true) then
+                table.insert(findMatches, ln)
+            end
+        end
+        if #findMatches > 0 then jumpMatch(1) else findCount.Text = "0/0" end
+    end
+    local function toggleFind(force)
+        local vis = (force ~= nil) and force or (not findBar.Visible)
+        findBar.Visible = vis
+        findBtn.BackgroundColor3 = vis and Studio.Accent or Studio.CatBg
+        findBtn.TextColor3 = vis and Color3.fromRGB(255, 255, 255) or Studio.SubText
+        syncScrollBounds()
+        if vis then
+            task.defer(function() pcall(function() findBox:CaptureFocus() end) end)
+        end
+    end
+    findBtn.MouseButton1Click:Connect(function() toggleFind() end)
+    findBox:GetPropertyChangedSignal("Text"):Connect(refreshFind)
+    prevBtn.MouseButton1Click:Connect(function() jumpMatch(-1) end)
+    nextBtn.MouseButton1Click:Connect(function() jumpMatch(1) end)
+    findBox.FocusLost:Connect(function(enter) if enter then jumpMatch(1) end end)
+    table.insert(conns, UserInputService.InputBegan:Connect(function(inp)
+        if not win.Parent or not win.Visible then return end
+        if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.F then
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then
+                toggleFind(true)
+            end
+        end
+    end))
+
+    local function renderView()
+        tok.v += 1
+        local my = tok.v
+        task.spawn(NpRender, viewScroll, source, tok, my)
+    end
+
+    local function makePill(xPos, w, label, isAccent, cb)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(0, w, 1, 0)
+        b.Position = xPos
+        b.BackgroundColor3 = isAccent and Studio.Accent or Studio.CatBg
+        b.BorderSizePixel = 0
+        b.Font = Enum.Font.GothamMedium
+        b.TextSize = 11
+        b.TextColor3 = isAccent and Color3.fromRGB(255, 255, 255) or Studio.Text
+        b.Text = label
+        b.AutoButtonColor = false
+        b.Parent = toolbar
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        local bs = Instance.new("UIStroke", b)
+        bs.Color = isAccent and Studio.Accent or Studio.Border
+        bs.Thickness = 1
+        bs.Transparency = isAccent and 0.1 or 0.3
+        bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        b.MouseEnter:Connect(function()
+            if not isAccent then
+                TweenService:Create(b, TweenInfo.new(0.14), { BackgroundColor3 = Studio.RowHover }):Play()
+            end
+        end)
+        b.MouseLeave:Connect(function()
+            if not isAccent then
+                TweenService:Create(b, TweenInfo.new(0.14), { BackgroundColor3 = Studio.CatBg }):Play()
+            end
+        end)
+        b.MouseButton1Click:Connect(function() cb(b) end)
+        return b
+    end
+
+    makePill(UDim2.new(0, 0, 0, 0), 52, "Copy", false, function()
+        local txt = editing and editBox.Text or source
+        if setclipboard then
+            pcall(setclipboard, txt)
+            setStatus("Copied to clipboard")
+        else
+            setStatus("setclipboard unsupported", Color3.fromRGB(245, 175, 85))
+        end
+    end)
+    makePill(UDim2.new(0, 56, 0, 0), 52, "Save", false, function()
+        local txt = editing and editBox.Text or source
+        local fname = "Noxen_" .. string.gsub(inst.Name, "[^%w_%-]", "_") .. ".lua"
+        if writefile then
+            local ok = pcall(writefile, fname, txt)
+            setStatus(ok and ("Saved: " .. fname) or "Save failed", ok and nil or Color3.fromRGB(245, 98, 112))
+        else
+            setStatus("writefile unsupported", Color3.fromRGB(245, 175, 85))
+        end
+    end)
+    makePill(UDim2.new(0, 112, 0, 0), 54, "Dump", false, function()
+        if not getgc then
+            setStatus("getgc unsupported", Color3.fromRGB(245, 175, 85))
+            return
+        end
+        local getUpv = (debug and debug.getupvalues) or getupvalues
+        local getConst = (debug and debug.getconstants) or getconstants
+        local isL = islclosure or function(f) return debug and debug.info and debug.info(f, "s") ~= "[C]" end
+        local fullName = inst:GetFullName()
+        local out = { "", "-- // Dumped functions (" .. GetPath(inst) .. ")" }
+        local found = 0
+        local function fmtVal(v)
+            local t = typeof(v)
+            if t == "string" then
+                local s = string.gsub(v, "[\r\n]", " ")
+                if #s > 60 then s = string.sub(s, 1, 57) .. "..." end
+                return string.format("%q", s)
+            elseif t == "Instance" then
+                return v:GetFullName()
+            end
+            return tostring(v)
+        end
+        pcall(function()
+            for _, f in ipairs(getgc()) do
+                if type(f) == "function" and isL(f) and not (isexecutorclosure and isexecutorclosure(f)) then
+                    local matched = false
+                    local okE, env = pcall(getfenv, f)
+                    if okE and type(env) == "table" then
+                        local okS, sc = pcall(function() return env.script end)
+                        if okS and sc == inst then matched = true end
+                    end
+                    if not matched and debug and debug.info then
+                        local okSrc, src = pcall(debug.info, f, "s")
+                        if okSrc and type(src) == "string" and (src == fullName or string.find(src, inst.Name, 1, true)) then
+                            matched = true
+                        end
+                    end
+                    if matched then
+                        found += 1
+                        local nm = (debug and debug.info and debug.info(f, "n")) or ""
+                        local ln = (debug and debug.info and debug.info(f, "l")) or "?"
+                        local arity, vararg = 0, false
+                        if debug and debug.info then
+                            local okA, a, va = pcall(debug.info, f, "a")
+                            if okA then arity, vararg = a or 0, va or false end
+                        end
+                        out[#out + 1] = string.format("-- function %s (line %s, args %d%s)", (nm ~= "" and nm) or "anonymous", tostring(ln), arity, vararg and ", ..." or "")
+                        if getUpv then
+                            local okU, upvs = pcall(getUpv, f)
+                            if okU and type(upvs) == "table" then
+                                for idx, uv in pairs(upvs) do
+                                    out[#out + 1] = string.format("--   upvalue[%s] (%s) = %s", tostring(idx), typeof(uv), fmtVal(uv))
+                                end
+                            end
+                        end
+                        if getConst then
+                            local okC, consts = pcall(getConst, f)
+                            if okC and type(consts) == "table" then
+                                local cList = {}
+                                for idx, cv in pairs(consts) do
+                                    cList[#cList + 1] = string.format("[%s]=%s", tostring(idx), fmtVal(cv))
+                                    if #cList >= 12 then break end
+                                end
+                                if #cList > 0 then
+                                    out[#out + 1] = "--   constants: " .. table.concat(cList, ", ")
+                                end
+                            end
+                        end
+                        if found >= 200 then break end
+                    end
+                end
+            end
+        end)
+        if found == 0 then out[#out + 1] = "-- no functions found for this script" end
+        source = source .. "\n" .. table.concat(out, "\n")
+        if editing then editBox.Text = source else renderView() end
+        setStatus("Dumped " .. found .. " functions")
+    end)
+    local editBtn
+    editBtn = makePill(UDim2.new(0, 170, 0, 0), 50, "Edit", false, function()
+        editing = not editing
+        if editing then
+            editBox.Text = source
+            editBox.TextEditable = true
+            editScroll.Visible = true
+            viewScroll.Visible = false
+            editBtn.Text = "Done"
+            task.defer(function()
+                pcall(function() editBox:CaptureFocus() end)
+            end)
+            setStatus("Editing mode")
+        else
+            source = editBox.Text
+            editScroll.Visible = false
+            viewScroll.Visible = true
+            editBtn.Text = "Edit"
+            renderView()
+            setStatus("Edit applied")
+        end
+    end)
+
+    makePill(UDim2.new(1, -124, 0, 0), 50, "Clear", false, function()
+        source = ""
+        editBox.Text = ""
+        renderView()
+        setStatus("Cleared")
+    end)
+    makePill(UDim2.new(1, -70, 0, 0), 70, "Execute", true, function()
+        local txt = editing and editBox.Text or source
+        local fn, err = loadstring(txt)
+        if not fn then
+            setStatus("Syntax: " .. tostring(err), Color3.fromRGB(245, 98, 112))
+            return
+        end
+        task.spawn(function()
+            local ok, e = pcall(fn)
+            if ok then setStatus("Executed") else setStatus("Error: " .. tostring(e), Color3.fromRGB(245, 98, 112)) end
+        end)
+        setStatus("Executing...")
+    end)
+
+    AddWindowResizers(win, function() return true end)
+
+    renderView()
+    task.spawn(function()
+        local t0 = os.clock()
+        local body
+        if decompile then
+            local ok, res = pcall(decompile, inst)
+            if ok and type(res) == "string" then body = res else body = "-- Failed to decompile: " .. tostring(res) end
+        else
+            local ok, res = pcall(function() return inst.Source end)
+            body = (ok and type(res) == "string" and res ~= "") and res or "-- decompile() unavailable and Source is not readable"
+        end
+        local execName = "unknown"
+        pcall(function()
+            if identifyexecutor then
+                local a, b = identifyexecutor()
+                execName = tostring(a) .. (b and (" (" .. tostring(b) .. ")") or "")
+            end
+        end)
+        if not win.Parent then return end
+        source = string.format("-- Script Path: %s\n-- Executor: %s\n-- Decompile time: %.0f ms\n\n%s", GetPath(inst), execName, (os.clock() - t0) * 1000, body)
+        if editing then editBox.Text = source else renderView() end
+    end)
+end
+
+local ClassSortOrder = {
+    Camera = 1, Terrain = 2,
+    Folder = 3, Sound = 3, Configuration = 3,
+    BoolValue = 4, IntValue = 4, NumberValue = 4, StringValue = 4, ObjectValue = 4, Color3Value = 4, Vector3Value = 4, CFrameValue = 4, BrickColorValue = 4, RayValue = 4,
+    Script = 5, LocalScript = 5, ModuleScript = 5,
+    RemoteEvent = 6, RemoteFunction = 6, BindableEvent = 6, BindableFunction = 6,
+    Model = 8, Tool = 8, Accessory = 8,
+}
+local function SortChildren(list)
+    table.sort(list, function(a, b)
+        local oa = ClassSortOrder[a.ClassName] or (a:IsA("BasePart") and 7 or 6)
+        local ob = ClassSortOrder[b.ClassName] or (b:IsA("BasePart") and 7 or 6)
+        if oa ~= ob then return oa < ob end
+        return string.lower(a.Name) < string.lower(b.Name)
+    end)
+end
+
+local selectedRowY = nil
+ScrollToSelected = function()
+    local y = selectedRowY
+    if y == nil then return end
+    local targetY = math.max(0, y - 60)
+    task.defer(function()
+        if ExpScroll and ExpScroll.Parent then
+            ExpScroll.CanvasPosition = Vector2.new(0, targetY)
+        end
+    end)
+    task.delay(0.04, function()
+        if ExpScroll and ExpScroll.Parent and selectedRowY == y then
+            ExpScroll.CanvasPosition = Vector2.new(0, targetY)
+        end
+    end)
+end
+
+local dragInst, dragStartPos, dragActive, dropTargetInst = nil, nil, false, nil
+local dragGhost = Instance.new("Frame", ScreenGui)
+dragGhost.Size = UDim2.new(0, 170, 0, 22)
+dragGhost.BackgroundColor3 = Studio.SelectBg
+dragGhost.BackgroundTransparency = 0.12
+dragGhost.BorderSizePixel = 0
+dragGhost.Visible = false
+dragGhost.ZIndex = 70
+Instance.new("UICorner", dragGhost).CornerRadius = UDim.new(0, 6)
+local dragIcon = Instance.new("ImageLabel", dragGhost)
+dragIcon.Size = UDim2.new(0, 15, 0, 15)
+dragIcon.Position = UDim2.new(0, 6, 0.5, -7.5)
+dragIcon.BackgroundTransparency = 1
+dragIcon.ZIndex = 71
+local dragLbl = Instance.new("TextLabel", dragGhost)
+dragLbl.Size = UDim2.new(1, -28, 1, 0)
+dragLbl.Position = UDim2.new(0, 25, 0, 0)
+dragLbl.BackgroundTransparency = 1
+dragLbl.Font = Enum.Font.SourceSansSemibold
+dragLbl.TextSize = 13.5
+dragLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+dragLbl.TextXAlignment = Enum.TextXAlignment.Left
+dragLbl.TextTruncate = Enum.TextTruncate.AtEnd
+dragLbl.ZIndex = 71
+
+Track(UserInputService.InputChanged:Connect(function(inp)
+    if dragInst and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        if not dragActive and (inp.Position - dragStartPos).Magnitude > 8 then
+            dragActive = true
+            ApplyClassIcon(dragIcon, dragInst.ClassName)
+            dragLbl.Text = dragInst.Name
+            dragGhost.Visible = true
+        end
+        if dragActive then
+            local mPos = UserInputService:GetMouseLocation()
+            local inset = game:GetService("GuiService"):GetGuiInset()
+            dragGhost.Position = UDim2.new(0, mPos.X + 12, 0, mPos.Y - (ScreenGui.IgnoreGuiInset and 0 or inset.Y) + 6)
+        end
+    end
+end))
+Track(UserInputService.InputEnded:Connect(function(inp)
+    if dragInst and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+        if dragActive and dropTargetInst and dropTargetInst ~= dragInst then
+            local list = selectedSet[dragInst] and GetSelectedList() or { dragInst }
+            for _, it in ipairs(list) do
+                if it ~= dropTargetInst and not dropTargetInst:IsDescendantOf(it) then
+                    pcall(function() it.Parent = dropTargetInst end)
+                end
+            end
+            expandedMap[dropTargetInst] = true
+            RenderTree()
+            RenderProps()
+        end
+        dragInst = nil
+        dragActive = false
+        dropTargetInst = nil
+        dragGhost.Visible = false
+    end
+end))
+
+local liveSyncConns = {}
+local liveSyncPending = false
+local function ClearLiveSync()
+    for _, c in ipairs(liveSyncConns) do pcall(function() c:Disconnect() end) end
+    table.clear(liveSyncConns)
+end
+local function ScheduleTreeSync()
+    if liveSyncPending or not isOpen or isMinimized then return end
+    liveSyncPending = true
+    task.delay(0.25, function()
+        liveSyncPending = false
+        if isOpen and not isMinimized and not dragActive and ExpScroll and ExpScroll.Parent then
+            RenderTree()
+        end
+    end)
+end
+
+RenderTree = function()
+    ClearLiveSync()
+    for _, ch in ipairs(ExpScroll:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    table.clear(visibleOrder)
+    selectedRowY = nil
+    local selAnc = {}
+    do
+        local p = selectedInst
+        while p and p ~= game do
+            selAnc[p] = true
+            p = p.Parent
+        end
+    end
+    local q = string.lower(ExpSearch.Text or "")
+    local ord, count = 0, 0
+    local function createRow(inst, depth, hasKids, isExp)
+        ord += 1
+        count += 1
+        table.insert(visibleOrder, inst)
+        local isSel = (selectedInst == inst) or (selectedSet[inst] == true)
+        if selectedInst == inst then selectedRowY = (count - 1) * 20 end
+        local row = Instance.new("TextButton")
+        row.Size = UDim2.new(1, 0, 0, 20)
+        row.BackgroundColor3 = isSel and Studio.SelectBg or Studio.PanelBg
+        row.BackgroundTransparency = isSel and 0 or 1
+        row.BorderSizePixel = 0
+        row.Text = ""
+        row.AutoButtonColor = false
+        row.LayoutOrder = ord
+        row.Parent = ExpScroll
+
+        local px = 6 + math.min(depth, 8) * 14
+        if hasKids then
+            local arr = Instance.new("TextButton")
+            arr.Size = UDim2.new(0, 14, 0, 16)
+            arr.Position = UDim2.new(0, px, 0.5, -8)
+            arr.BackgroundTransparency = 1
+            arr.Text = ""
+            arr.AutoButtonColor = false
+            arr.Parent = row
+            local arrIc = Instance.new("ImageLabel")
+            arrIc.Size = UDim2.new(0, 11, 0, 11)
+            arrIc.Position = UDim2.new(0.5, -5.5, 0.5, -5.5)
+            arrIc.BackgroundTransparency = 1
+            arrIc.Image = "rbxassetid://10709790948"
+            arrIc.ImageColor3 = Studio.SubText
+            arrIc.Rotation = isExp and 0 or -90
+            arrIc.Parent = arr
+            arr.MouseButton1Click:Connect(function()
+                expandedMap[inst] = not expandedMap[inst]
+                RenderTree()
+            end)
+        end
+
+        local ic = Instance.new("ImageLabel")
+        ic.Size = UDim2.new(0, 16, 0, 16)
+        ic.Position = UDim2.new(0, px + 16, 0.5, -8)
+        ic.BackgroundTransparency = 1
+        ApplyClassIcon(ic, inst.ClassName)
+        ic.Parent = row
+
+        local nm = Instance.new("TextLabel")
+        nm.Size = UDim2.new(1, -(px + 38), 1, 0)
+        nm.Position = UDim2.new(0, px + 36, 0, 0)
+        nm.BackgroundTransparency = 1
+        nm.Font = Enum.Font.SourceSans
+        nm.TextSize = 14
+        nm.TextColor3 = isSel and Color3.fromRGB(255, 255, 255) or Studio.Text
+        nm.TextXAlignment = Enum.TextXAlignment.Left
+        nm.TextTruncate = Enum.TextTruncate.AtEnd
+        nm.Text = inst.Name
+        nm.Parent = row
+
+        row.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 and inst.Parent ~= game then
+                dragInst = inst
+                dragStartPos = inp.Position
+                dragActive = false
+            end
+        end)
+        row.MouseEnter:Connect(function()
+            if dragActive and dragInst ~= inst then
+                dropTargetInst = inst
+                row.BackgroundColor3 = Studio.Accent
+                row.BackgroundTransparency = 0.45
+            elseif not selectedSet[inst] and selectedInst ~= inst then
+                row.BackgroundColor3 = Studio.RowHover
+                row.BackgroundTransparency = 0.2
+            end
+        end)
+        row.MouseLeave:Connect(function()
+            if dropTargetInst == inst then dropTargetInst = nil end
+            if not selectedSet[inst] and selectedInst ~= inst then
+                row.BackgroundTransparency = 1
+            end
+        end)
+        row.MouseButton1Click:Connect(function()
+            local now = os.clock()
+            local isDouble = (lastClickInst == inst) and (now - lastClickTime < 0.4)
+            lastClickInst = inst
+            lastClickTime = now
+            local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+            local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+            if shift and anchorInst then
+                local i1, i2 = nil, nil
+                for idx, v in ipairs(visibleOrder) do
+                    if v == anchorInst then i1 = idx end
+                    if v == inst then i2 = idx end
+                end
+                if i1 and i2 then
+                    if not ctrl then table.clear(selectedSet) end
+                    for idx = math.min(i1, i2), math.max(i1, i2) do
+                        selectedSet[visibleOrder[idx]] = true
+                    end
+                    selectedInst = inst
+                else
+                    SetSingleSelect(inst)
+                end
+            elseif ctrl then
+                if selectedSet[inst] then
+                    selectedSet[inst] = nil
+                    if selectedInst == inst then
+                        local fallback = nil
+                        for k, v in pairs(selectedSet) do
+                            if v then fallback = k break end
+                        end
+                        selectedInst = fallback
+                    end
+                else
+                    selectedSet[inst] = true
+                    selectedInst = inst
+                    if not anchorInst then anchorInst = inst end
+                end
+            else
+                SetSingleSelect(inst)
+            end
+            RenderTree()
+            RenderProps()
+            if isDouble and not ctrl and not shift then
+                lastClickInst = nil
+                if inst:IsA("LuaSourceContainer") then
+                    OpenNotepad(inst)
+                elseif hasKids then
+                    expandedMap[inst] = not expandedMap[inst]
+                    RenderTree()
+                end
+            end
+        end)
+        row.MouseButton2Click:Connect(function()
+            if not selectedSet[inst] then
+                SetSingleSelect(inst)
+            else
+                selectedInst = inst
+            end
+            RenderTree()
+            RenderProps()
+            OpenContextMenu()
+        end)
+    end
+
+    if q ~= "" then
+        for _, s in ipairs(rootServices) do
+            if count >= 120 then break end
+            if s then
+                if string.find(string.lower(s.Name), q, 1, true) or string.find(string.lower(s.ClassName), q, 1, true) then
+                    createRow(s, 0, false, false)
+                end
+                local okD, desc = pcall(function() return s:GetDescendants() end)
+                if okD and type(desc) == "table" then
+                    for _, d in ipairs(desc) do
+                        if count >= 120 then break end
+                        if string.find(string.lower(d.Name), q, 1, true) or string.find(string.lower(d.ClassName), q, 1, true) then
+                            createRow(d, 0, false, false)
+                        end
+                    end
+                end
+            end
+        end
+        return
+    end
+
+    local function addNode(inst, depth)
+        if not inst or (count >= 450 and not selAnc[inst]) then return end
+        local kids = {}
+        pcall(function() kids = inst:GetChildren(); SortChildren(kids) end)
+        local isExp = expandedMap[inst] == true
+        createRow(inst, depth, #kids > 0, isExp)
+        if isExp then
+            table.insert(liveSyncConns, inst.ChildAdded:Connect(ScheduleTreeSync))
+            table.insert(liveSyncConns, inst.ChildRemoved:Connect(ScheduleTreeSync))
+            local lim = math.min(#kids, 80)
+            for i = 1, lim do addNode(kids[i], depth + 1) end
+            if #kids > lim then
+                for i = lim + 1, #kids do
+                    if selAnc[kids[i]] then
+                        addNode(kids[i], depth + 1)
+                    end
+                end
+            end
+        end
+    end
+    for _, s in ipairs(rootServices) do
+        if s then addNode(s, 0) end
+    end
+end
+
+ExpSearch:GetPropertyChangedSignal("Text"):Connect(RenderTree)
+PropSearch:GetPropertyChangedSignal("Text"):Connect(RenderProps)
+RenderTree()
+
+local function ResolveInstancePath(instOrPath)
+    if typeof(instOrPath) == "Instance" then return instOrPath end
+    if type(instOrPath) ~= "string" or instOrPath == "" then return nil end
+    local cur = game
+    for seg in string.gmatch(instOrPath, "[^%.]+") do
+        if cur == game and seg == "game" then
+            cur = game
+        else
+            local ok, nxt = pcall(function() return cur:FindFirstChild(seg) end)
+            if not ok or not nxt then
+                if cur == game then
+                    local okS, svc = pcall(function() return game:GetService(seg) end)
+                    nxt = okS and svc or nil
+                end
+            end
+            if not nxt then return nil end
+            cur = nxt
+        end
+    end
+    return cur
+end
+
+if getgenv then
+    getgenv().NoxenDex = {
+        GetSelected = function()
+            if not selectedInst then return nil end
+            return { Instance = selectedInst, Name = selectedInst.Name, ClassName = selectedInst.ClassName, Path = GetPath(selectedInst) }
+        end,
+        GetOpenNotepads = function()
+            local out = {}
+            for _, np in ipairs(openNotepads) do
+                if np.inst then
+                    table.insert(out, { Instance = np.inst, Name = np.inst.Name, ClassName = np.inst.ClassName, Path = GetPath(np.inst), Source = np.getSource() })
+                end
+            end
+            return out
+        end,
+        GetState = function()
+            local scripts = {}
+            for _, np in ipairs(openNotepads) do
+                if np.inst then table.insert(scripts, GetPath(np.inst)) end
+            end
+            return {
+                IsOpen = isOpen,
+                IsMinimized = isMinimized,
+                IsDocked = isDocked,
+                DockSide = dockSide,
+                PropDetached = propDetached,
+                PickMode = pickActive,
+                SearchExplorer = ExpSearch.Text,
+                SearchProps = PropSearch.Text,
+                SelectedPath = selectedInst and GetPath(selectedInst) or nil,
+                OpenScripts = scripts,
+            }
+        end,
+        Select = function(instOrPath)
+            local target = ResolveInstancePath(instOrPath)
+            if not target then return false end
+            SetSingleSelect(target)
+            local p = target.Parent
+            while p and p ~= game do
+                expandedMap[p] = true
+                p = p.Parent
+            end
+            RenderTree()
+            ScrollToSelected()
+            RenderProps()
+            return true
+        end,
+        Expand = function(instOrPath)
+            local target = ResolveInstancePath(instOrPath)
+            if not target then return false end
+            expandedMap[target] = true
+            RenderTree()
+            return true
+        end,
+        Collapse = function(instOrPath)
+            local target = ResolveInstancePath(instOrPath)
+            if not target then return false end
+            expandedMap[target] = false
+            RenderTree()
+            return true
+        end,
+        SearchExplorer = function(query)
+            ExpSearch.Text = tostring(query or "")
+        end,
+        SearchProperties = function(query)
+            PropSearch.Text = tostring(query or "")
+        end,
+        OpenScript = function(instOrPath)
+            local target = ResolveInstancePath(instOrPath)
+            if target and target:IsA("LuaSourceContainer") then
+                task.spawn(OpenNotepad, target)
+                return true
+            end
+            return false
+        end,
+        SetPickMode = function(on)
+            setPickMode(on == true)
+        end,
+        ToggleConsole = function(on)
+            ToggleConsole(on)
+        end,
+        GetLogs = function()
+            return cwLogs
+        end,
+        ToggleMonitor = function(on)
+            ToggleMonitor(on)
+        end,
+        GetMonitorLogs = function()
+            return mwLogs
+        end,
+        GetRemotes = function()
+            local out = {}
+            local roots = {
+                game:GetService("ReplicatedStorage"),
+                workspace,
+                game:GetService("StarterGui"),
+                game:GetService("StarterPlayer"),
+                LocalPlayer,
+            }
+            for _, r in ipairs(roots) do
+                if r then
+                    for _, d in ipairs(r:GetDescendants()) do
+                        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") then
+                            table.insert(out, { Name = d.Name, ClassName = d.ClassName, Path = GetPath(d) })
+                        end
+                    end
+                end
+            end
+            return out
+        end,
+        SetProp = function(instOrPath, propName, value)
+            local target = ResolveInstancePath(instOrPath)
+            if not target then return false, "Instance not found" end
+            local ok, err = pcall(function()
+                target[propName] = value
+            end)
+            if ok and selectedInst == target then
+                RenderProps()
+            end
+            return ok, err
+        end,
+        ScanScripts = function(query, maxResults)
+            local q = string.lower(tostring(query or ""))
+            if q == "" then return {} end
+            local limit = maxResults or 25
+            local out = {}
+            local roots = {
+                game:GetService("ReplicatedStorage"),
+                game:GetService("ReplicatedFirst"),
+                game:GetService("StarterGui"),
+                game:GetService("StarterPlayer"),
+                LocalPlayer,
+            }
+            for _, r in ipairs(roots) do
+                if r and #out < limit then
+                    for _, d in ipairs(r:GetDescendants()) do
+                        if #out >= limit then break end
+                        if d:IsA("LocalScript") or d:IsA("ModuleScript") then
+                            local src = nil
+                            if decompile then
+                                local okD, res = pcall(decompile, d)
+                                if okD and type(res) == "string" then src = res end
+                            else
+                                local okS, res = pcall(function() return d.Source end)
+                                if okS and type(res) == "string" then src = res end
+                            end
+                            if src and string.find(string.lower(src), q, 1, true) then
+                                local ln, preview = 0, ""
+                                for line in string.gmatch(src .. "\n", "([^\n]*)\n") do
+                                    ln += 1
+                                    if string.find(string.lower(line), q, 1, true) then
+                                        preview = string.sub(line, 1, 140)
+                                        break
+                                    end
+                                end
+                                table.insert(out, { Name = d.Name, ClassName = d.ClassName, Path = GetPath(d), Line = ln, Preview = preview })
+                            end
+                        end
+                    end
+                end
+            end
+            return out
+        end,
+        Minimize = MinimizeDex,
+        Restore = RestoreDex,
+    }
+end
+
+local closing = false
+local function Unload()
+    if closing then return end
+    closing = true
+    ClearLiveSync()
+    if getgenv then getgenv().NoxenDex = nil end
+    for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+    table.clear(Connections)
+    if ScreenGui and ScreenGui.Parent then
+        local outPos = (dockSide == "left") and UDim2.new(0, -DOCK_W - 20, 0, 0) or UDim2.new(1, 20, 0, 0)
+        local tw = TweenService:Create(Root, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = outPos })
+        tw:Play()
+        if propDetached and PropPanel then
+            TweenService:Create(PropPanel, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = outPos }):Play()
+        end
+        tw.Completed:Once(function()
+            if ScreenGui and ScreenGui.Parent then ScreenGui:Destroy() end
+        end)
+    end
+end
+CloseBtn.MouseButton1Click:Connect(Unload)
+if getgenv then getgenv()._NoxenDexUnload = Unload end
