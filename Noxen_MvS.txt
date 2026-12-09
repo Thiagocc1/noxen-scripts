@@ -25,11 +25,39 @@ local state = {
     showPistolCd = false,
     showKnifeCd = false,
     showEnemyPistolCd = false,
+    selectedPlayerName = "None",
+    onlySelectedPlayer = false,
     silentAim = false,
+    aimMode = "FOV",
+    hitChance = 100,
+    targetBodyPart = "Head",
+    dynamicFov = false,
+    fovColor = Color3.fromRGB(144, 0, 231),
     showFov = false,
-    triggerbot = false,
-    autoCollectCoins = false,
     aimFov = 120,
+    camlock = false,
+    camlockShiftLockOnly = false,
+    camlockGunOnly = true,
+    camlockWallCheck = true,
+    camlockSmoothness = 6,
+    aimLock = false,
+    aimLockGunOnly = true,
+    aimLockWallCheck = true,
+    aimLockStick = true,
+    triggerbot = false,
+    autoMacro = false,
+    hitboxExpander = false,
+    hitboxSize = 10,
+    hitboxTransparency = 70,
+    hitboxWallCheck = false,
+    hitboxGunOnly = false,
+    hitboxKnifeOnly = false,
+    noclip = false,
+    spiderWalk = false,
+    infinityJump = false,
+    invisible = false,
+    autoCollectCoins = false,
+    autoFarmEvent = false,
     allyColor = Color3.fromRGB(40, 235, 110),
     enemyColor = Color3.fromRGB(255, 55, 65),
     toggleKey = Enum.KeyCode.RightShift,
@@ -70,10 +98,11 @@ fovCircle.ZIndex = 1
 fovCircle.Parent = gui
 Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
 local fovStroke = Instance.new("UIStroke")
-fovStroke.Color = Color3.fromRGB(144, 0, 231)
+fovStroke.Color = state.fovColor
 fovStroke.Thickness = 1.5
 fovStroke.Transparency = 0.25
 fovStroke.Parent = fovCircle
+
 local cdHolder = Instance.new("Frame")
 cdHolder.Name = "PistolCooldownHUD"
 cdHolder.Size = UDim2.fromOffset(146, 32)
@@ -287,6 +316,34 @@ local function hasCombatLoadout(plr, char)
     end
     return false
 end
+local function isGunTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    return CollectionService:HasTag(tool, "Gun") or tool:FindFirstChild("showBeam") ~= nil or tool:FindFirstChild("fire") ~= nil
+end
+local function isKnifeTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    return CollectionService:HasTag(tool, "Knife") or (tool:FindFirstChild("ActivateThrowing") ~= nil and tool:FindFirstChild("Debounce") ~= nil)
+end
+local function findPlayerGun(plr)
+    local char = plr and plr.Character
+    if char then
+        local t = char:FindFirstChildOfClass("Tool")
+        if isGunTool(t) then return t end
+    end
+    local bp = plr and plr:FindFirstChild("Backpack")
+    if bp then
+        for _, item in ipairs(bp:GetChildren()) do
+            if isGunTool(item) then return item end
+        end
+    end
+    return nil
+end
+local function isTargetAllowed(plr)
+    if not state.onlySelectedPlayer or not state.selectedPlayerName or state.selectedPlayerName == "None" then
+        return true
+    end
+    return plr.Name == state.selectedPlayerName or plr.DisplayName == state.selectedPlayerName
+end
 local function classifyPlayer(plr, char, root, lpPos, lpInLobby)
     if lpInLobby then
         return nil
@@ -325,6 +382,24 @@ local function hasClearSight(origin, targetChar, targetPos)
     if not hit then return true end
     return hit.Instance:IsDescendantOf(targetChar) or hit.Instance.Transparency >= 0.95
 end
+local function getTargetPartFromChar(char, partName)
+    if not char then return nil end
+    local wanted = partName or state.targetBodyPart or "Head"
+    local p = char:FindFirstChild(wanted)
+    if p and p:IsA("BasePart") then return p end
+    if wanted == "UpperTorso" then
+        p = char:FindFirstChild("Torso")
+        if p and p:IsA("BasePart") then return p end
+    end
+    return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+end
+local function getEffectiveFov(cam)
+    local base = tonumber(state.aimFov) or 120
+    if state.dynamicFov and cam then
+        return math.clamp(base * (70 / math.max(30, cam.FieldOfView)), 20, 600)
+    end
+    return base
+end
 local function getAimScreenPos(cam, inputObj)
     if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and cam then
         local vs = cam.ViewportSize
@@ -335,6 +410,54 @@ local function getAimScreenPos(cam, inputObj)
     end
     return UserInputService:GetMouseLocation()
 end
+local function findBestEnemyTarget(cam, lpRoot, mPos, mode, maxFov, bodyPartName, requireSight)
+    if not cam or not lpRoot then return nil, nil end
+    local bestPart, bestPlr = nil, nil
+    local bestMetric = (mode == "FOV") and (maxFov or math.huge) or math.huge
+    local camPos = cam.CFrame.Position
+    local camLook = cam.CFrame.LookVector
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and isTargetAllowed(plr) then
+            local char = plr.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local isCorpse = char and char:GetAttribute("CorpseUserId") ~= nil
+            if char and hum and hum.Health > 0 and root and not isCorpse then
+                if classifyPlayer(plr, char, root, lpRoot.Position, false) == "Enemy" then
+                    local tPart = getTargetPartFromChar(char, bodyPartName)
+                    if tPart then
+                        local vp, onScreen = cam:WorldToViewportPoint(tPart.Position)
+                        local metric = nil
+                        if mode == "360" then
+                            local dir = (tPart.Position - camPos)
+                            metric = dir.Magnitude > 0.01 and math.acos(math.clamp(camLook:Dot(dir.Unit), -1, 1)) or 0
+                        elseif mode == "Screen" then
+                            if onScreen and vp.Z > 0 then
+                                metric = (Vector2.new(vp.X, vp.Y) - mPos).Magnitude
+                            end
+                        else
+                            if onScreen and vp.Z > 0 then
+                                local sd = (Vector2.new(vp.X, vp.Y) - mPos).Magnitude
+                                if sd <= bestMetric then
+                                    metric = sd
+                                end
+                            end
+                        end
+                        if metric and metric <= bestMetric then
+                            if not requireSight or hasClearSight(camPos, char, tPart.Position) then
+                                bestMetric = metric
+                                bestPart = tPart
+                                bestPlr = plr
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestPart, bestPlr
+end
+
 local ACTION_NAME = "NoxenVirtualHitboxRedirect"
 pcall(function() ContextActionService:UnbindAction(ACTION_NAME) end)
 ContextActionService:BindActionAtPriority(ACTION_NAME, function(_, inputState, inputObj)
@@ -355,35 +478,19 @@ ContextActionService:BindActionAtPriority(ACTION_NAME, function(_, inputState, i
     if isPosNearLobby(lpRoot.Position) then
         return Enum.ContextActionResult.Pass
     end
+    local hc = tonumber(state.hitChance) or 100
+    if hc < 100 and (hc <= 0 or math.random(1, 100) > hc) then
+        return Enum.ContextActionResult.Pass
+    end
     local mPos = getAimScreenPos(cam, inputObj)
     local unitRay = cam:ViewportPointToRay(mPos.X, mPos.Y)
     local rDir = unitRay.Direction.Unit
-    local bestRoot = nil
-    local bestScreenDist = state.aimFov
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local char = plr.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            local isCorpse = char and char:GetAttribute("CorpseUserId") ~= nil
-            if char and hum and hum.Health > 0 and root and not isCorpse then
-                if classifyPlayer(plr, char, root, lpRoot.Position, false) == "Enemy" then
-                    local vp, onScreen = cam:WorldToViewportPoint(root.Position)
-                    if onScreen and vp.Z > 0 then
-                        local sDist = (Vector2.new(vp.X, vp.Y) - mPos).Magnitude
-                        if sDist <= bestScreenDist and hasClearSight(lpRoot.Position, char, root.Position) then
-                            bestScreenDist = sDist
-                            bestRoot = root
-                        end
-                    end
-                end
-            end
-        end
-    end
-    if bestRoot then
+    local effFov = getEffectiveFov(cam)
+    local bestPart = findBestEnemyTarget(cam, lpRoot, mPos, state.aimMode or "FOV", effFov, state.targetBodyPart or "Head", true)
+    if bestPart then
         local origCamCF = cam.CFrame
         local camPos = origCamCF.Position
-        local wantDir = (bestRoot.Position - camPos).Unit
+        local wantDir = (bestPart.Position - camPos).Unit
         local axis = rDir:Cross(wantDir)
         if axis.Magnitude > 1e-4 then
             local angle = math.acos(math.clamp(rDir:Dot(wantDir), -1, 1))
@@ -398,17 +505,232 @@ ContextActionService:BindActionAtPriority(ACTION_NAME, function(_, inputState, i
     end
     return Enum.ContextActionResult.Pass
 end, false, 10000, Enum.UserInputType.MouseButton1, Enum.UserInputType.Touch)
-local connFovRender = RunService.RenderStepped:Connect(function()
+
+-- Hitbox Expander (hollow TargetHitbox shell; keeps HumanoidRootPart unmodified)
+local expandedHitboxes = {}
+local hitboxFaces = {}
+local hitboxRoots = {}
+local function configureHitboxShell(hitbox, createFaces)
+    local size = hitbox.Size
+    local halfX, halfY, halfZ = size.X * 0.5, size.Y * 0.5, size.Z * 0.5
+    local thickness = math.min(0.12, size.X * 0.1, size.Y * 0.1, size.Z * 0.1)
+    local inset = thickness * 0.5
+    local innerX = math.max(0.01, size.X - 2 * thickness)
+    local innerY = math.max(0.01, size.Y - 2 * thickness)
+    local geometry = {
+        { Vector3.new(thickness, size.Y, size.Z), Vector3.new(halfX - inset, 0, 0) },
+        { Vector3.new(thickness, size.Y, size.Z), Vector3.new(-halfX + inset, 0, 0) },
+        { Vector3.new(innerX, thickness, size.Z), Vector3.new(0, halfY - inset, 0) },
+        { Vector3.new(innerX, thickness, size.Z), Vector3.new(0, -halfY + inset, 0) },
+        { Vector3.new(innerX, innerY, thickness), Vector3.new(0, 0, halfZ - inset) },
+        { Vector3.new(innerX, innerY, thickness), Vector3.new(0, 0, -halfZ + inset) },
+    }
+    hitbox.CanQuery = false
+    local faces = hitboxFaces[hitbox]
+    if createFaces or not faces then
+        faces = {}
+        hitboxFaces[hitbox] = faces
+        for index, shape in ipairs(geometry) do
+            local face = Instance.new("Part")
+            face.Name = "TargetHitbox"
+            face.Size = shape[1]
+            face.CFrame = hitbox.CFrame * CFrame.new(shape[2])
+            face.Transparency = 1
+            face.CanCollide = false
+            face.CanTouch = false
+            face.CanQuery = true
+            face.CastShadow = false
+            face.Massless = true
+            face:SetAttribute("ShellFace", index)
+            face.Parent = hitbox.Parent
+            local weld = Instance.new("Weld")
+            weld.Name = "HitboxShellWeld"
+            weld.Part0 = hitbox
+            weld.Part1 = face
+            weld.C0 = CFrame.new(shape[2])
+            weld.Parent = face
+            faces[index] = face
+        end
+    else
+        for index, shape in ipairs(geometry) do
+            local face = faces[index]
+            if face and face.Parent == hitbox.Parent then
+                face.Size = shape[1]
+                local weld = face:FindFirstChild("HitboxShellWeld")
+                if weld and weld:IsA("Weld") then
+                    weld.C0 = CFrame.new(shape[2])
+                end
+            end
+        end
+    end
+end
+local function isHitboxShellIntact(char, hitbox, rootPart)
+    if not hitbox or hitbox.Parent ~= char or hitboxRoots[char] ~= rootPart then return false end
+    local faces = hitboxFaces[hitbox]
+    if not faces or #faces ~= 6 then return false end
+    for _, face in ipairs(faces) do
+        if not face or face.Parent ~= char or not face:FindFirstChild("HitboxShellWeld") then return false end
+    end
+    return true
+end
+local function restoreHitboxForChar(char)
+    local hitbox = expandedHitboxes[char]
+    if not hitbox then return end
+    expandedHitboxes[char] = nil
+    hitboxRoots[char] = nil
+    local faces = hitboxFaces[hitbox]
+    if faces then
+        for _, face in ipairs(faces) do
+            if face then pcall(function() face:Destroy() end) end
+        end
+        hitboxFaces[hitbox] = nil
+    end
+    pcall(function() hitbox:Destroy() end)
+end
+local function restoreAllHitboxes()
+    for char, _ in pairs(expandedHitboxes) do
+        restoreHitboxForChar(char)
+    end
+end
+
+-- Movement controllers (Noclip, SpiderWalk, Invisible, Infinity Jump)
+local noclipRestoreMap = {}
+local function restoreNoclipParts()
+    for part, wasCanCollide in pairs(noclipRestoreMap) do
+        if part and part.Parent then
+            pcall(function() part.CanCollide = wasCanCollide end)
+        end
+    end
+    table.clear(noclipRestoreMap)
+end
+
+local spiderVel, spiderAlign, spiderAtt = nil, nil, nil
+local function stopSpiderWalk()
+    if spiderVel then pcall(function() spiderVel:Destroy() end) spiderVel = nil end
+    if spiderAlign then pcall(function() spiderAlign:Destroy() end) spiderAlign = nil end
+    if spiderAtt then pcall(function() spiderAtt:Destroy() end) spiderAtt = nil end
+end
+
+local invisOrigTrans = {}
+local invisPending = nil
+local function restoreInvisibleNow()
+    local pending = invisPending
+    invisPending = nil
+    if pending then
+        if pending.root and pending.root.Parent then
+            pcall(function() pending.root.CFrame = pending.cf end)
+        end
+        if pending.hum and pending.hum.Parent then
+            pcall(function() pending.hum.CameraOffset = pending.camOffset end)
+        end
+    end
+end
+local function stopInvisibleAll()
+    restoreInvisibleNow()
+    for part, origT in pairs(invisOrigTrans) do
+        if part and part.Parent and part.Transparency == 0.5 then
+            pcall(function() part.Transparency = origT end)
+        end
+    end
+    table.clear(invisOrigTrans)
+end
+
+local connInfJump = UserInputService.JumpRequest:Connect(function()
     if state.destroyed then return end
-    if state.silentAim and state.showFov then
-        local mPos = getAimScreenPos(workspace.CurrentCamera, nil)
+    if state.spiderWalk and spiderVel then
+        stopSpiderWalk()
+    end
+    if state.infinityJump then
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+        end
+    end
+end)
+
+local aimLockStickyPlr = nil
+local resolveMouseMove = function()
+    if typeof(mousemoverel) == "function" then return mousemoverel end
+    if Input and typeof(Input.MoveMouse) == "function" then return Input.MoveMouse end
+    return nil
+end
+
+local connFovRender = RunService.RenderStepped:Connect(function(dt)
+    if state.destroyed then return end
+    restoreInvisibleNow()
+    local cam = workspace.CurrentCamera
+    local effFov = getEffectiveFov(cam)
+    fovStroke.Color = state.fovColor or Color3.fromRGB(144, 0, 231)
+    if (state.silentAim or state.camlock) and state.showFov then
+        local mPos = getAimScreenPos(cam, nil)
         fovCircle.Position = UDim2.fromOffset(mPos.X, mPos.Y)
-        fovCircle.Size = UDim2.fromOffset(state.aimFov * 2, state.aimFov * 2)
+        fovCircle.Size = UDim2.fromOffset(effFov * 2, effFov * 2)
         fovCircle.Visible = true
     else
         fovCircle.Visible = false
     end
+
+    local lpChar = LocalPlayer.Character
+    local lpRoot = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
+    local lpHum = lpChar and lpChar:FindFirstChildOfClass("Humanoid")
+    local lpPos = lpRoot and lpRoot.Position
+    local lpInLobby = lpPos and isPosNearLobby(lpPos) or false
+    local heldTool = lpChar and lpChar:FindFirstChildOfClass("Tool")
+
+    -- Camlock
+    if state.camlock and cam and lpRoot and lpHum and lpHum.Health > 0 and not lpInLobby then
+        local shiftOk = (not state.camlockShiftLockOnly) or (UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter)
+        local gunOk = (not state.camlockGunOnly) or isGunTool(heldTool)
+        if shiftOk and gunOk then
+            local mPos = getAimScreenPos(cam, nil)
+            local targetPart = findBestEnemyTarget(cam, lpRoot, mPos, state.showFov and "FOV" or "Screen", effFov, state.targetBodyPart or "Head", state.camlockWallCheck)
+            if targetPart then
+                local goalCF = CFrame.lookAt(cam.CFrame.Position, targetPart.Position)
+                local smooth = math.max(1, tonumber(state.camlockSmoothness) or 6)
+                local alpha = math.clamp(1 / smooth, 0.05, 1)
+                cam.CFrame = cam.CFrame:Lerp(goalCF, alpha)
+            end
+        end
+    end
+
+    -- Mouse AimLock
+    if state.aimLock and cam and lpRoot and lpHum and lpHum.Health > 0 and not lpInLobby then
+        local mm = resolveMouseMove()
+        local gunOk = (not state.aimLockGunOnly) or isGunTool(heldTool)
+        if mm and gunOk then
+            local mPos = getAimScreenPos(cam, nil)
+            local targetPart = nil
+            if state.aimLockStick and aimLockStickyPlr and aimLockStickyPlr.Parent and aimLockStickyPlr.Character then
+                local ch = aimLockStickyPlr.Character
+                local h = ch:FindFirstChildOfClass("Humanoid")
+                local r = ch:FindFirstChild("HumanoidRootPart")
+                if h and h.Health > 0 and r and isTargetAllowed(aimLockStickyPlr) and classifyPlayer(aimLockStickyPlr, ch, r, lpPos, false) == "Enemy" then
+                    local tp = getTargetPartFromChar(ch, state.targetBodyPart or "Head")
+                    if tp and (not state.aimLockWallCheck or hasClearSight(cam.CFrame.Position, ch, tp.Position)) then
+                        targetPart = tp
+                    end
+                end
+            end
+            if not targetPart then
+                local tPlr
+                targetPart, tPlr = findBestEnemyTarget(cam, lpRoot, mPos, state.showFov and "FOV" or "Screen", effFov, state.targetBodyPart or "Head", state.aimLockWallCheck)
+                aimLockStickyPlr = tPlr
+            end
+            if targetPart then
+                local vp, onScreen = cam:WorldToViewportPoint(targetPart.Position)
+                if onScreen and vp.Z > 0 then
+                    pcall(mm, (vp.X - mPos.X) * 0.35, (vp.Y - mPos.Y) * 0.35)
+                end
+            else
+                aimLockStickyPlr = nil
+            end
+        end
+    else
+        aimLockStickyPlr = nil
+    end
 end)
+
 local collectCoinRe = nil
 task.spawn(function()
     local pkg = ReplicatedStorage:WaitForChild("Packages", 30)
@@ -419,42 +741,228 @@ task.spawn(function()
     end
 end)
 local lastCoinTick = 0
+local lastEventFarmTick = 0
 local lastEspTick = 0
 local lastTriggerTick = 0
+local lastHitboxTick = 0
+local macroBusy = false
+local nextMacroAt = 0
+
 local connLoop = RunService.Heartbeat:Connect(function()
     if state.destroyed then return end
     local now = os.clock()
     local lpChar = LocalPlayer.Character
     local lpRoot = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
+    local lpHum = lpChar and lpChar:FindFirstChildOfClass("Humanoid")
     local lpPos = lpRoot and lpRoot.Position
     local lpInLobby = lpPos and isPosNearLobby(lpPos) or false
+    local cam = workspace.CurrentCamera
+
+    -- Noclip
+    if state.noclip and lpChar then
+        for _, part in ipairs(lpChar:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                if noclipRestoreMap[part] == nil then
+                    noclipRestoreMap[part] = true
+                end
+                part.CanCollide = false
+            end
+        end
+    elseif next(noclipRestoreMap) ~= nil then
+        restoreNoclipParts()
+    end
+
+    -- SpiderWalk
+    if state.spiderWalk and lpRoot and lpHum and lpHum.Health > 0 then
+        local md = lpHum.MoveDirection
+        local rayDir = md.Magnitude > 0.1 and (md.Unit * 3.2) or (lpRoot.CFrame.LookVector * 3.2)
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.FilterDescendantsInstances = { lpChar }
+        local hit = workspace:Raycast(lpRoot.Position, rayDir, rp)
+        if hit and math.abs(hit.Normal.Y) < 0.45 then
+            if not spiderAtt or spiderAtt.Parent ~= lpRoot then
+                stopSpiderWalk()
+                spiderAtt = Instance.new("Attachment", lpRoot)
+                spiderVel = Instance.new("LinearVelocity")
+                spiderVel.Attachment0 = spiderAtt
+                spiderVel.MaxForce = 5e4
+                spiderVel.VectorVelocity = Vector3.zero
+                spiderVel.Parent = lpRoot
+                spiderAlign = Instance.new("AlignOrientation")
+                spiderAlign.Attachment0 = spiderAtt
+                spiderAlign.Mode = Enum.OrientationAlignmentMode.OneAttachment
+                spiderAlign.MaxTorque = 5e4
+                spiderAlign.Responsiveness = 25
+                spiderAlign.Parent = lpRoot
+            end
+            local climbUp = md.Magnitude > 0.1 and 24 or 0
+            spiderVel.VectorVelocity = Vector3.new(0, climbUp, 0) - hit.Normal * 6
+            spiderAlign.CFrame = CFrame.lookAt(Vector3.zero, -hit.Normal, Vector3.new(0, 1, 0))
+        elseif spiderVel then
+            stopSpiderWalk()
+        end
+    elseif spiderVel then
+        stopSpiderWalk()
+    end
+
+    -- Invisible (server displacement + client camera compensation)
+    if state.invisible and not spiderVel and lpRoot and lpHum and lpHum.Health > 0 and not lpRoot.Anchored then
+        for _, d in ipairs(lpChar:GetDescendants()) do
+            if d:IsA("BasePart") and d.Transparency == 0 and invisOrigTrans[d] == nil then
+                invisOrigTrans[d] = 0
+                d.Transparency = 0.5
+            end
+        end
+        if not invisPending then
+            local origCF = lpRoot.CFrame
+            local dispCF = origCF + Vector3.new(0, -100, 0)
+            invisPending = { root = lpRoot, hum = lpHum, cf = origCF, camOffset = lpHum.CameraOffset }
+            lpRoot.CFrame = dispCF
+            lpHum.CameraOffset = dispCF:ToObjectSpace(CFrame.new(origCF.Position)).Position
+        end
+    elseif next(invisOrigTrans) ~= nil or invisPending ~= nil then
+        stopInvisibleAll()
+    end
+
+    -- Triggerbot
     if state.triggerbot and lpChar and lpRoot and not lpInLobby and now >= state.pistolReadyAt and (now - lastTriggerTick > 0.12) then
         local held = lpChar:FindFirstChildOfClass("Tool")
-        if held and held:FindFirstChild("fire") then
-            local cam = workspace.CurrentCamera
-            if cam then
-                local mPos = getAimScreenPos(cam, nil)
-                local ray = cam:ViewportPointToRay(mPos.X, mPos.Y)
-                local rp = RaycastParams.new()
-                rp.FilterType = Enum.RaycastFilterType.Exclude
-                rp.FilterDescendantsInstances = { lpChar }
-                local res = workspace:Raycast(ray.Origin, ray.Direction * 600, rp)
-                if res and res.Instance then
-                    local model = res.Instance:FindFirstAncestorOfClass("Model")
-                    local targetPlr = model and Players:GetPlayerFromCharacter(model)
-                    if targetPlr and targetPlr ~= LocalPlayer then
-                        local tHum = model:FindFirstChildOfClass("Humanoid")
-                        local tRoot = model:FindFirstChild("HumanoidRootPart")
-                        local isCorpse = model:GetAttribute("CorpseUserId") ~= nil
-                        if tHum and tHum.Health > 0 and tRoot and not isCorpse and classifyPlayer(targetPlr, model, tRoot, lpPos, false) == "Enemy" then
-                            lastTriggerTick = now
-                            pcall(function() held:Activate() end)
-                        end
+        if isGunTool(held) and cam then
+            local mPos = getAimScreenPos(cam, nil)
+            local ray = cam:ViewportPointToRay(mPos.X, mPos.Y)
+            local rp = RaycastParams.new()
+            rp.FilterType = Enum.RaycastFilterType.Exclude
+            rp.FilterDescendantsInstances = { lpChar }
+            local res = workspace:Raycast(ray.Origin, ray.Direction * 600, rp)
+            if res and res.Instance then
+                local model = res.Instance:FindFirstAncestorOfClass("Model")
+                local targetPlr = model and Players:GetPlayerFromCharacter(model)
+                if targetPlr and targetPlr ~= LocalPlayer and isTargetAllowed(targetPlr) then
+                    local tHum = model:FindFirstChildOfClass("Humanoid")
+                    local tRoot = model:FindFirstChild("HumanoidRootPart")
+                    local isCorpse = model:GetAttribute("CorpseUserId") ~= nil
+                    if tHum and tHum.Health > 0 and tRoot and not isCorpse and classifyPlayer(targetPlr, model, tRoot, lpPos, false) == "Enemy" then
+                        lastTriggerTick = now
+                        pcall(function() held:Activate() end)
+                        task.delay(0.05, function()
+                            if held and held.Parent == lpChar then
+                                pcall(function() held:Deactivate() end)
+                            end
+                        end)
                     end
                 end
             end
         end
     end
+
+    -- Auto Macro
+    if state.autoMacro and not macroBusy and now >= nextMacroAt and lpChar and lpRoot and lpHum and lpHum.Health > 0 and not lpInLobby and now >= state.pistolReadyAt then
+        local gun = findPlayerGun(LocalPlayer)
+        if gun and cam then
+            local mPos = getAimScreenPos(cam, nil)
+            local effFov = getEffectiveFov(cam)
+            local tPart = findBestEnemyTarget(cam, lpRoot, mPos, state.aimMode or "FOV", effFov, state.targetBodyPart or "Head", true)
+            if tPart then
+                macroBusy = true
+                nextMacroAt = now + 0.5
+                task.spawn(function()
+                    local wasEquipped = (gun.Parent == lpChar)
+                    pcall(function()
+                        if not wasEquipped and lpHum and lpHum.Parent then
+                            lpHum:EquipTool(gun)
+                            task.wait(0.06)
+                        end
+                        if state.autoMacro and not state.destroyed and gun.Parent == lpChar and tPart and tPart.Parent and cam then
+                            local origCF = cam.CFrame
+                            cam.CFrame = CFrame.lookAt(origCF.Position, tPart.Position)
+                            gun:Activate()
+                            task.wait(0.05)
+                            gun:Deactivate()
+                            if cam and cam.Parent and not state.destroyed then cam.CFrame = origCF end
+                            if not wasEquipped and lpHum and lpHum.Parent then
+                                lpHum:UnequipTools()
+                            end
+                        end
+                    end)
+                    macroBusy = false
+                end)
+            end
+        end
+    end
+
+    -- Hitbox Expander
+    if now - lastHitboxTick >= 0.12 then
+        lastHitboxTick = now
+        if not state.hitboxExpander or lpInLobby then
+            if next(expandedHitboxes) ~= nil then restoreAllHitboxes() end
+        else
+            local held = lpChar and lpChar:FindFirstChildOfClass("Tool")
+            local weaponOk = true
+            if state.hitboxGunOnly or state.hitboxKnifeOnly then
+                weaponOk = (state.hitboxGunOnly and isGunTool(held)) or (state.hitboxKnifeOnly and isKnifeTool(held))
+            end
+            if not weaponOk then
+                if next(expandedHitboxes) ~= nil then restoreAllHitboxes() end
+            else
+                local sz = tonumber(state.hitboxSize) or 10
+                local targetSize = Vector3.new(sz, sz, sz)
+                local tr = math.clamp((tonumber(state.hitboxTransparency) or 70) / 100, 0, 1)
+                local activeChars = {}
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr ~= LocalPlayer and isTargetAllowed(plr) then
+                        local ch = plr.Character
+                        local h = ch and ch:FindFirstChildOfClass("Humanoid")
+                        local r = ch and ch:FindFirstChild("HumanoidRootPart")
+                        local isCorpse = ch and ch:GetAttribute("CorpseUserId") ~= nil
+                        if ch and h and h.Health > 0 and r and r:IsA("BasePart") and not isCorpse and classifyPlayer(plr, ch, r, lpPos, false) == "Enemy" then
+                            local sightOk = (not state.hitboxWallCheck) or (cam and hasClearSight(cam.CFrame.Position, ch, r.Position))
+                            if sightOk then
+                                activeChars[ch] = true
+                                local hitbox = expandedHitboxes[ch]
+                                if hitbox and not isHitboxShellIntact(ch, hitbox, r) then
+                                    restoreHitboxForChar(ch)
+                                    hitbox = nil
+                                end
+                                if not hitbox then
+                                    hitbox = Instance.new("Part")
+                                    hitbox.Name = "TargetHitbox"
+                                    hitbox.Size = targetSize
+                                    hitbox.Transparency = tr
+                                    hitbox.CanCollide = false
+                                    hitbox.CanTouch = false
+                                    hitbox.CanQuery = false
+                                    hitbox.CastShadow = false
+                                    hitbox.Massless = true
+                                    hitbox.CFrame = r.CFrame
+                                    hitbox.Parent = ch
+                                    expandedHitboxes[ch] = hitbox
+                                    hitboxRoots[ch] = r
+                                    local weld = Instance.new("WeldConstraint")
+                                    weld.Part0 = r
+                                    weld.Part1 = hitbox
+                                    weld.Parent = hitbox
+                                    configureHitboxShell(hitbox, true)
+                                else
+                                    if hitbox.Size ~= targetSize then
+                                        hitbox.Size = targetSize
+                                        configureHitboxShell(hitbox, false)
+                                    end
+                                    if hitbox.Transparency ~= tr then
+                                        hitbox.Transparency = tr
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                for ch, _ in pairs(expandedHitboxes) do
+                    if not activeChars[ch] then restoreHitboxForChar(ch) end
+                end
+            end
+        end
+    end
+
     if state.showPistolCd and lpChar and not lpInLobby and hasCombatLoadout(LocalPlayer, lpChar) then
         local rem = state.pistolReadyAt - now
         if rem > 0 then
@@ -502,6 +1010,21 @@ local connLoop = RunService.Heartbeat:Connect(function()
             end
         end
     end
+    if state.autoFarmEvent and lpRoot and typeof(firetouchinterest) == "function" and (now - lastEventFarmTick > 0.2) then
+        lastEventFarmTick = now
+        local spc = workspace:FindFirstChild("SpawnablesClient")
+        if spc then
+            for _, obj in ipairs(spc:GetChildren()) do
+                local touch = (obj:IsA("Model") and obj.PrimaryPart) or (obj:IsA("BasePart") and obj) or obj:FindFirstChildWhichIsA("BasePart")
+                if touch and touch:IsA("BasePart") then
+                    pcall(function()
+                        firetouchinterest(lpRoot, touch, 0)
+                        firetouchinterest(lpRoot, touch, 1)
+                    end)
+                end
+            end
+        end
+    end
     if now - lastEspTick < 0.15 then return end
     lastEspTick = now
     if not state.espEnabled then
@@ -520,8 +1043,7 @@ local connLoop = RunService.Heartbeat:Connect(function()
             local role = (char and hum and hum.Health > 0 and root and not isCorpse)
                 and classifyPlayer(plr, char, root, lpPos, lpInLobby)
                 or nil
-            local shouldShow = (role == "Ally" and state.showAllies)
-                or (role == "Enemy" and state.showEnemies)
+            local shouldShow = ((role == "Ally" and state.showAllies) or (role == "Enemy" and state.showEnemies)) and isTargetAllowed(plr)
             if not shouldShow then
                 clearPlayerVisuals(plr)
             else
@@ -627,6 +1149,7 @@ local function unload()
     pcall(function() ContextActionService:UnbindAction(ACTION_NAME) end)
     pcall(function() connLoop:Disconnect() end)
     pcall(function() connFovRender:Disconnect() end)
+    pcall(function() connInfJump:Disconnect() end)
     pcall(function() connLeave:Disconnect() end)
     pcall(function() connKey:Disconnect() end)
     pcall(function() if connEnemyBeam then connEnemyBeam:Disconnect() end end)
@@ -635,6 +1158,10 @@ local function unload()
     pcall(function() if connWorkspaceKnife then connWorkspaceKnife:Disconnect() end end)
     pcall(function() if connServerKnife then connServerKnife:Disconnect() end end)
     pcall(function() connRespawn:Disconnect() end)
+    pcall(restoreAllHitboxes)
+    pcall(restoreNoclipParts)
+    pcall(stopSpiderWalk)
+    pcall(stopInvisibleAll)
     for plr, _ in pairs(highlights) do clearPlayerVisuals(plr) end
     for plr, _ in pairs(tags) do clearPlayerVisuals(plr) end
     for plr, _ in pairs(enemyCdTags) do clearPlayerVisuals(plr) end
@@ -948,6 +1475,38 @@ TitleLbl.TextColor3 = Theme.Accent
 TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
 TitleLbl.ZIndex = 5
 TitleLbl.Parent = TopBar
+
+local NewFeaturesBadge = Instance.new("Frame")
+NewFeaturesBadge.Name = "NewFeaturesBadge"
+NewFeaturesBadge.Size = UDim2.new(0, 0, 0, 17)
+NewFeaturesBadge.AutomaticSize = Enum.AutomaticSize.X
+NewFeaturesBadge.Position = UDim2.new(0, 118, 0, 10)
+NewFeaturesBadge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+NewFeaturesBadge.BorderSizePixel = 0
+NewFeaturesBadge.ZIndex = 6
+NewFeaturesBadge.Parent = TopBar
+local nfCorner = Instance.new("UICorner")
+nfCorner.CornerRadius = UDim.new(1, 0)
+nfCorner.Parent = NewFeaturesBadge
+local nfStroke = Instance.new("UIStroke")
+nfStroke.Color = Color3.fromRGB(255, 255, 255)
+nfStroke.Thickness = 1
+nfStroke.Transparency = 0.6
+nfStroke.Parent = NewFeaturesBadge
+local nfPad = Instance.new("UIPadding")
+nfPad.PaddingLeft = UDim.new(0, 7)
+nfPad.PaddingRight = UDim.new(0, 7)
+nfPad.Parent = NewFeaturesBadge
+local nfLbl = Instance.new("TextLabel")
+nfLbl.Size = UDim2.new(0, 0, 1, 0)
+nfLbl.AutomaticSize = Enum.AutomaticSize.X
+nfLbl.BackgroundTransparency = 1
+nfLbl.Text = "New features"
+nfLbl.Font = Enum.Font.GothamBold
+nfLbl.TextSize = 9.5
+nfLbl.TextColor3 = Color3.fromRGB(10, 10, 14)
+nfLbl.ZIndex = 7
+nfLbl.Parent = NewFeaturesBadge
 
 local TitleShimmer = Instance.new("UIGradient")
 TitleShimmer.Color = ColorSequence.new({
@@ -2050,7 +2609,8 @@ function NoxenHub:AddTab(name, iconId)
 
     function tabObj:AddDropdown(label, options, defaultOpt, callback)
         local saveKey = "dropdown:" .. tostring(label)
-        local selected = LoadVal(saveKey, defaultOpt or (options and options[1]) or "Select")
+        local curOptions = options or {}
+        local selected = LoadVal(saveKey, defaultOpt or curOptions[1] or "Select")
         local open = false
         local wrap = Instance.new("Frame")
         wrap.LayoutOrder = nextOrder()
@@ -2119,10 +2679,15 @@ function NoxenHub:AddTab(name, iconId)
         dropDiv.ZIndex = 6
         dropDiv.Parent = wrap
 
-        local listFrame = Instance.new("Frame")
-        listFrame.Size = UDim2.new(1, -16, 0, (#options) * 36 + 8)
+        local listFrame = Instance.new("ScrollingFrame")
+        listFrame.Size = UDim2.new(1, -16, 0, math.min((#curOptions) * 36 + 8, 180))
         listFrame.Position = UDim2.new(0, 8, 0, 48)
         listFrame.BackgroundTransparency = 1
+        listFrame.BorderSizePixel = 0
+        listFrame.ScrollBarThickness = 3
+        listFrame.ScrollBarImageColor3 = Theme.SubText
+        listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+        listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
         listFrame.ZIndex = 6
         listFrame.Parent = wrap
         local lfp = Instance.new("UIPadding")
@@ -2154,95 +2719,121 @@ function NoxenHub:AddTab(name, iconId)
             end
         end
 
-        for idx, opt in ipairs(options or {}) do
-            local ob = Instance.new("TextButton")
-            ob.LayoutOrder = idx
-            ob.Size = UDim2.new(1, 0, 0, 32)
-            ob.BackgroundColor3 = (opt == selected) and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24)
-            ob.BackgroundTransparency = (opt == selected) and 0.08 or 0.45
-            ob.Text = ""
-            ob.AutoButtonColor = false
-            ob.ZIndex = 7
-            ob.Parent = listFrame
-            local oc = Instance.new("UICorner")
-            oc.CornerRadius = UDim.new(0, 8)
-            oc.Parent = ob
-            local os = Instance.new("UIStroke")
-            os.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-            os.Color = Color3.fromRGB(255, 255, 255)
-            os.Thickness = 1
-            os.Transparency = (opt == selected) and 0.80 or 0.92
-            os.Parent = ob
+        local function BuildOpts(optsList)
+            for _, item in ipairs(optBtns) do
+                if item.btn and item.btn.Parent then item.btn:Destroy() end
+            end
+            table.clear(optBtns)
+            curOptions = optsList or {}
+            local listH = math.min((#curOptions) * 36 + 8, 180)
+            listFrame.Size = UDim2.new(1, -16, 0, listH)
+            for idx, opt in ipairs(curOptions) do
+                local ob = Instance.new("TextButton")
+                ob.LayoutOrder = idx
+                ob.Size = UDim2.new(1, 0, 0, 32)
+                ob.BackgroundColor3 = (opt == selected) and Color3.fromRGB(28, 33, 48) or Color3.fromRGB(14, 16, 24)
+                ob.BackgroundTransparency = (opt == selected) and 0.08 or 0.45
+                ob.Text = ""
+                ob.AutoButtonColor = false
+                ob.ZIndex = 7
+                ob.Parent = listFrame
+                local oc = Instance.new("UICorner")
+                oc.CornerRadius = UDim.new(0, 8)
+                oc.Parent = ob
+                local os = Instance.new("UIStroke")
+                os.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+                os.Color = Color3.fromRGB(255, 255, 255)
+                os.Thickness = 1
+                os.Transparency = (opt == selected) and 0.80 or 0.92
+                os.Parent = ob
 
-            local obBar = Instance.new("Frame")
-            obBar.Size = UDim2.new(0, 3, 0, 14)
-            obBar.Position = UDim2.new(0, 0, 0.5, -7)
-            obBar.BackgroundColor3 = Theme.Emerald
-            obBar.BorderSizePixel = 0
-            obBar.Visible = (opt == selected)
-            obBar.ZIndex = 8
-            obBar.Parent = ob
-            table.insert(AccentFills, obBar)
-            local obBarC = Instance.new("UICorner")
-            obBarC.CornerRadius = UDim.new(1, 0)
-            obBarC.Parent = obBar
+                local obBar = Instance.new("Frame")
+                obBar.Size = UDim2.new(0, 3, 0, 14)
+                obBar.Position = UDim2.new(0, 0, 0.5, -7)
+                obBar.BackgroundColor3 = Theme.Emerald
+                obBar.BorderSizePixel = 0
+                obBar.Visible = (opt == selected)
+                obBar.ZIndex = 8
+                obBar.Parent = ob
+                table.insert(AccentFills, obBar)
+                local obBarC = Instance.new("UICorner")
+                obBarC.CornerRadius = UDim.new(1, 0)
+                obBarC.Parent = obBar
 
-            local dot = Instance.new("ImageLabel")
-            dot.Size = UDim2.new(0, 13, 0, 13)
-            dot.Position = UDim2.new(1, -22, 0.5, -6)
-            dot.BackgroundTransparency = 1
-            dot.Image = "rbxassetid://10709790644"
-            dot.ImageColor3 = Theme.Emerald
-            dot.Visible = (opt == selected)
-            dot.ZIndex = 8
-            dot.Parent = ob
-            table.insert(AccentImages, dot)
+                local dot = Instance.new("ImageLabel")
+                dot.Size = UDim2.new(0, 13, 0, 13)
+                dot.Position = UDim2.new(1, -22, 0.5, -6)
+                dot.BackgroundTransparency = 1
+                dot.Image = "rbxassetid://10709790644"
+                dot.ImageColor3 = Theme.Emerald
+                dot.Visible = (opt == selected)
+                dot.ZIndex = 8
+                dot.Parent = ob
+                table.insert(AccentImages, dot)
 
-            local ot = Instance.new("TextLabel")
-            ot.Size = UDim2.new(1, -34, 1, 0)
-            ot.Position = UDim2.new(0, 12, 0, 0)
-            ot.BackgroundTransparency = 1
-            ot.Text = tostring(opt)
-            ot.Font = (opt == selected) and Enum.Font.GothamBold or Enum.Font.GothamMedium
-            ot.TextSize = 12
-            ot.TextColor3 = (opt == selected) and Theme.Accent or Theme.SubText
-            ot.TextXAlignment = Enum.TextXAlignment.Left
-            ot.ZIndex = 8
-            ot.Parent = ob
+                local ot = Instance.new("TextLabel")
+                ot.Size = UDim2.new(1, -34, 1, 0)
+                ot.Position = UDim2.new(0, 12, 0, 0)
+                ot.BackgroundTransparency = 1
+                ot.Text = tostring(opt)
+                ot.Font = (opt == selected) and Enum.Font.GothamBold or Enum.Font.GothamMedium
+                ot.TextSize = 12
+                ot.TextColor3 = (opt == selected) and Theme.Accent or Theme.SubText
+                ot.TextXAlignment = Enum.TextXAlignment.Left
+                ot.ZIndex = 8
+                ot.Parent = ob
 
-            ob.MouseEnter:Connect(function()
-                if opt ~= selected then
-                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
-                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.Text }):Play()
-                end
-            end)
-            ob.MouseLeave:Connect(function()
-                if opt ~= selected then
-                    TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(14, 16, 24), BackgroundTransparency = 0.45 }):Play()
-                    TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
-                end
-            end)
+                ob.MouseEnter:Connect(function()
+                    if opt ~= selected then
+                        TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
+                        TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.Text }):Play()
+                    end
+                end)
+                ob.MouseLeave:Connect(function()
+                    if opt ~= selected then
+                        TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(14, 16, 24), BackgroundTransparency = 0.45 }):Play()
+                        TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
+                    end
+                end)
 
-            table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
-            ob.MouseButton1Click:Connect(function()
-                selected = opt
-                SaveVal(saveKey, selected)
-                selT.Text = tostring(opt)
-                RefreshOpts()
-                open = false
-                TweenService:Create(wrap, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, 44) }):Play()
-                TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = 0 }):Play()
-                if callback then pcall(callback, opt) end
-            end)
+                table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
+                ob.MouseButton1Click:Connect(function()
+                    selected = opt
+                    SaveVal(saveKey, selected)
+                    selT.Text = tostring(opt)
+                    RefreshOpts()
+                    open = false
+                    TweenService:Create(wrap, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, 44) }):Play()
+                    TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = 0 }):Play()
+                    if callback then pcall(callback, opt) end
+                end)
+            end
+            RefreshOpts()
+            if open then
+                wrap.Size = UDim2.new(1, -6, 0, 54 + math.min((#curOptions) * 36 + 8, 180))
+            end
         end
-        RefreshOpts()
+        BuildOpts(curOptions)
 
         hdr.MouseButton1Click:Connect(function()
             open = not open
-            local targetH = open and (54 + (#options) * 36 + 8) or 44
+            local targetH = open and (54 + math.min((#curOptions) * 36 + 8, 180)) or 44
             TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
             TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
         end)
+
+        return {
+            SetOptions = function(newList)
+                BuildOpts(newList)
+            end,
+            SetSelected = function(val)
+                selected = val
+                selT.Text = tostring(val)
+                SaveVal(saveKey, selected)
+                RefreshOpts()
+                if callback then pcall(callback, val) end
+            end
+        }
     end
 
     function tabObj:AddKeybind(label, defaultKey, callback)
@@ -3709,38 +4300,158 @@ local function SyncSavedSlider(label, field, defaultVal)
     DUELS_STATE[field] = v
     return v
 end
+local function SyncSavedDropdown(label, field, defaultVal)
+    local v = LoadVal("dropdown:" .. label, defaultVal)
+    if v ~= nil then
+        DUELS_STATE[field] = v
+        return v
+    end
+    return defaultVal
+end
+
+local function buildPlayerList()
+    local list = { "None" }
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            table.insert(list, p.Name)
+        end
+    end
+    return list
+end
 
 DUELS_STATE.espEnabled = true
 
 local CombatTab = NoxenHub:AddTab("Combat", Icons.Sword)
-CombatTab:AddSection("Combat & Aim")
+CombatTab:AddSection("Target Filter")
+local selectPlayerDrop = CombatTab:AddDropdown("Select Player", buildPlayerList(), "None", function(v)
+    DUELS_STATE.selectedPlayerName = v
+end)
+DUELS_STATE.selectedPlayerName = LoadVal("dropdown:Select Player", "None")
+CombatTab:AddButton("Refresh Players", function()
+    local list = buildPlayerList()
+    if selectPlayerDrop and selectPlayerDrop.SetOptions then
+        selectPlayerDrop.SetOptions(list)
+    end
+    NoxenHub:Notify("Target", "Player list updated (" .. tostring(#list - 1) .. ")", 2)
+end)
+CombatTab:AddToggle("Only Selected Player", SyncSavedToggle("Only Selected Player", "onlySelectedPlayer", false), function(v)
+    DUELS_STATE.onlySelectedPlayer = v
+end)
+
+CombatTab:AddSection("Silent Aim")
 CombatTab:AddToggle("Silent Aim (On Click)", SyncSavedToggle("Silent Aim (On Click)", "silentAim", false), function(v)
     DUELS_STATE.silentAim = v
+end)
+CombatTab:AddDropdown("Aim Mode", { "FOV", "Screen", "360" }, SyncSavedDropdown("Aim Mode", "aimMode", "FOV"), function(v)
+    DUELS_STATE.aimMode = v
+end)
+CombatTab:AddDropdown("Target Body Part", { "Head", "HumanoidRootPart", "UpperTorso" }, SyncSavedDropdown("Target Body Part", "targetBodyPart", "Head"), function(v)
+    DUELS_STATE.targetBodyPart = v
+end)
+CombatTab:AddSlider("Hit Chance", 0, 100, SyncSavedSlider("Hit Chance", "hitChance", 100), function(v)
+    DUELS_STATE.hitChance = v
 end)
 CombatTab:AddToggle("Show FOV Circle", SyncSavedToggle("Show FOV Circle", "showFov", false), function(v)
     DUELS_STATE.showFov = v
 end)
-CombatTab:AddToggle("Auto Trigger (Gun)", SyncSavedToggle("Auto Trigger (Gun)", "triggerbot", false), function(v)
-    DUELS_STATE.triggerbot = v
+CombatTab:AddToggle("Dynamic FOV", SyncSavedToggle("Dynamic FOV", "dynamicFov", false), function(v)
+    DUELS_STATE.dynamicFov = v
 end)
 CombatTab:AddSlider("Aim FOV", 30, 300, SyncSavedSlider("Aim FOV", "aimFov", DUELS_STATE.aimFov or 120), function(v)
     DUELS_STATE.aimFov = v
 end)
+CombatTab:AddColorPicker("FOV Color", SyncSavedColor("FOV Color", "fovColor", DUELS_STATE.fovColor), function(c)
+    DUELS_STATE.fovColor = c
+end)
 
-local PlayerESPTab = NoxenHub:AddTab("Player ESP", Icons.Eye)
-PlayerESPTab:AddSection("Player ESP")
-PlayerESPTab:AddToggleWithColor("Highlight Allies", SyncSavedToggle("Highlight Allies", "showAllies", false), SyncSavedColor("Highlight Allies", "allyColor", DUELS_STATE.allyColor), function(v)
+CombatTab:AddSection("Camlock")
+CombatTab:AddToggle("Camlock", SyncSavedToggle("Camlock", "camlock", false), function(v)
+    DUELS_STATE.camlock = v
+end)
+CombatTab:AddToggle("Camlock Shift Lock Only", SyncSavedToggle("Camlock Shift Lock Only", "camlockShiftLockOnly", false), function(v)
+    DUELS_STATE.camlockShiftLockOnly = v
+end)
+CombatTab:AddToggle("Camlock Gun Only", SyncSavedToggle("Camlock Gun Only", "camlockGunOnly", true), function(v)
+    DUELS_STATE.camlockGunOnly = v
+end)
+CombatTab:AddToggle("Camlock Wall Check", SyncSavedToggle("Camlock Wall Check", "camlockWallCheck", true), function(v)
+    DUELS_STATE.camlockWallCheck = v
+end)
+CombatTab:AddSlider("Camlock Smoothness", 1, 20, SyncSavedSlider("Camlock Smoothness", "camlockSmoothness", 6), function(v)
+    DUELS_STATE.camlockSmoothness = v
+end)
+
+CombatTab:AddSection("Mouse AimLock")
+CombatTab:AddToggle("AimLock", SyncSavedToggle("AimLock", "aimLock", false), function(v)
+    DUELS_STATE.aimLock = v
+end)
+CombatTab:AddToggle("AimLock Gun Only", SyncSavedToggle("AimLock Gun Only", "aimLockGunOnly", true), function(v)
+    DUELS_STATE.aimLockGunOnly = v
+end)
+CombatTab:AddToggle("AimLock Wall Check", SyncSavedToggle("AimLock Wall Check", "aimLockWallCheck", true), function(v)
+    DUELS_STATE.aimLockWallCheck = v
+end)
+CombatTab:AddToggle("AimLock Stick to Target", SyncSavedToggle("AimLock Stick to Target", "aimLockStick", true), function(v)
+    DUELS_STATE.aimLockStick = v
+end)
+
+CombatTab:AddSection("Trigger & Macro")
+CombatTab:AddToggle("Auto Trigger (Gun)", SyncSavedToggle("Auto Trigger (Gun)", "triggerbot", false), function(v)
+    DUELS_STATE.triggerbot = v
+end)
+CombatTab:AddToggleWithKeybind("Auto Macro", SyncSavedToggle("Auto Macro", "autoMacro", false), Enum.KeyCode.X, function(v)
+    DUELS_STATE.autoMacro = v
+end)
+
+CombatTab:AddSection("Hitbox Expander")
+CombatTab:AddToggle("Hitbox Expander", SyncSavedToggle("Hitbox Expander", "hitboxExpander", false), function(v)
+    DUELS_STATE.hitboxExpander = v
+end)
+CombatTab:AddSlider("Hitbox Size", 2, 30, SyncSavedSlider("Hitbox Size", "hitboxSize", 10), function(v)
+    DUELS_STATE.hitboxSize = v
+end)
+CombatTab:AddSlider("Hitbox Transparency", 0, 100, SyncSavedSlider("Hitbox Transparency", "hitboxTransparency", 70), function(v)
+    DUELS_STATE.hitboxTransparency = v
+end)
+CombatTab:AddToggle("Hitbox Wall Check", SyncSavedToggle("Hitbox Wall Check", "hitboxWallCheck", false), function(v)
+    DUELS_STATE.hitboxWallCheck = v
+end)
+CombatTab:AddToggle("Hitbox Gun Only", SyncSavedToggle("Hitbox Gun Only", "hitboxGunOnly", false), function(v)
+    DUELS_STATE.hitboxGunOnly = v
+end)
+CombatTab:AddToggle("Hitbox Knife Only", SyncSavedToggle("Hitbox Knife Only", "hitboxKnifeOnly", false), function(v)
+    DUELS_STATE.hitboxKnifeOnly = v
+end)
+
+local VisualsTab = NoxenHub:AddTab("Visuals", Icons.Eye)
+VisualsTab:AddSection("Player ESP")
+VisualsTab:AddToggleWithColor("Highlight Allies", SyncSavedToggle("Highlight Allies", "showAllies", false), SyncSavedColor("Highlight Allies", "allyColor", DUELS_STATE.allyColor), function(v)
     DUELS_STATE.showAllies = v
 end, function(c)
     DUELS_STATE.allyColor = c
 end)
-PlayerESPTab:AddToggleWithColor("Highlight Enemies", SyncSavedToggle("Highlight Enemies", "showEnemies", false), SyncSavedColor("Highlight Enemies", "enemyColor", DUELS_STATE.enemyColor), function(v)
+VisualsTab:AddToggleWithColor("Highlight Enemies", SyncSavedToggle("Highlight Enemies", "showEnemies", false), SyncSavedColor("Highlight Enemies", "enemyColor", DUELS_STATE.enemyColor), function(v)
     DUELS_STATE.showEnemies = v
 end, function(c)
     DUELS_STATE.enemyColor = c
 end)
-PlayerESPTab:AddCheckbox("Player Names", SyncSavedCheck("Player Names", "showNames", false), function(v)
+VisualsTab:AddCheckbox("Player Names", SyncSavedCheck("Player Names", "showNames", false), function(v)
     DUELS_STATE.showNames = v
+end)
+
+local PlayerTab = NoxenHub:AddTab("Player", Icons.User)
+PlayerTab:AddSection("Movement")
+PlayerTab:AddToggle("Noclip", SyncSavedToggle("Noclip", "noclip", false), function(v)
+    DUELS_STATE.noclip = v
+end)
+PlayerTab:AddToggle("SpiderWalk", SyncSavedToggle("SpiderWalk", "spiderWalk", false), function(v)
+    DUELS_STATE.spiderWalk = v
+end)
+PlayerTab:AddToggle("Infinity Jump", SyncSavedToggle("Infinity Jump", "infinityJump", false), function(v)
+    DUELS_STATE.infinityJump = v
+end)
+PlayerTab:AddToggleWithKeybind("Invisible", SyncSavedToggle("Invisible", "invisible", false), Enum.KeyCode.V, function(v)
+    DUELS_STATE.invisible = v
 end)
 
 local MiscTab = NoxenHub:AddTab("Misc", Icons.Sparkles)
@@ -3756,6 +4467,9 @@ MiscTab:AddToggle("Enemy CD Tag (Feet)", SyncSavedToggle("Enemy CD Tag (Feet)", 
 end)
 MiscTab:AddToggle("Auto Collect Coins", SyncSavedToggle("Auto Collect Coins", "autoCollectCoins", false), function(v)
     DUELS_STATE.autoCollectCoins = v
+end)
+MiscTab:AddToggle("Auto Farm Event", SyncSavedToggle("Auto Farm Event", "autoFarmEvent", false), function(v)
+    DUELS_STATE.autoFarmEvent = v
 end)
 
 local SettingsTab = NoxenHub:AddTab("Settings", Icons.Settings)
@@ -3897,50 +4611,59 @@ end)
 local HubI18nEnToPt = {
     ["Main"] = "Principal",
     ["Combat"] = "Combate",
-    ["COMBAT & AIM"] = "COMBATE E MIRA",
+    ["TARGET FILTER"] = "FILTRO DE ALVO",
+    ["Select Player"] = "Selecionar Jogador",
+    ["Refresh Players"] = "Atualizar Jogadores",
+    ["Only Selected Player"] = "Apenas Jogador Selecionado",
+    ["SILENT AIM"] = "MIRA SILENCIOSA",
     ["Silent Aim (On Click)"] = "Mira Silenciosa (Ao Clicar)",
+    ["Aim Mode"] = "Modo da Mira",
+    ["Target Body Part"] = "Parte do Corpo Alvo",
+    ["Hit Chance"] = "Chance de Acerto",
     ["Show FOV Circle"] = "Mostrar Círculo do FOV",
-    ["Auto Trigger (Gun)"] = "Disparo Automático (Arma)",
+    ["Dynamic FOV"] = "FOV Dinâmico",
     ["Aim FOV"] = "FOV da Mira",
-    ["Player ESP"] = "ESP de Jogadores",
+    ["FOV Color"] = "Cor do FOV",
+    ["CAMLOCK"] = "CAMLOCK",
+    ["Camlock"] = "Camlock",
+    ["Camlock Shift Lock Only"] = "Camlock Só com Shift Lock",
+    ["Camlock Gun Only"] = "Camlock Só com Arma",
+    ["Camlock Wall Check"] = "Camlock Checar Parede",
+    ["Camlock Smoothness"] = "Suavidade do Camlock",
+    ["MOUSE AIMLOCK"] = "AIMLOCK (MOUSE)",
+    ["AimLock"] = "AimLock",
+    ["AimLock Gun Only"] = "AimLock Só com Arma",
+    ["AimLock Wall Check"] = "AimLock Checar Parede",
+    ["AimLock Stick to Target"] = "AimLock Grudar no Alvo",
+    ["TRIGGER & MACRO"] = "DISPARO E MACRO",
+    ["Auto Trigger (Gun)"] = "Disparo Automático (Arma)",
+    ["Auto Macro"] = "Auto Macro",
+    ["HITBOX EXPANDER"] = "EXPANSOR DE HITBOX",
+    ["Hitbox Expander"] = "Expansor de Hitbox",
+    ["Hitbox Size"] = "Tamanho da Hitbox",
+    ["Hitbox Transparency"] = "Transparência da Hitbox",
+    ["Hitbox Wall Check"] = "Hitbox Checar Parede",
+    ["Hitbox Gun Only"] = "Hitbox Só com Arma",
+    ["Hitbox Knife Only"] = "Hitbox Só com Faca",
+    ["Visuals"] = "Visuais",
     ["PLAYER ESP"] = "ESP DE JOGADORES",
     ["Highlight Allies"] = "Destacar Aliados",
     ["Highlight Enemies"] = "Destacar Inimigos",
     ["Player Names"] = "Nomes dos Jogadores",
+    ["Player"] = "Jogador",
+    ["MOVEMENT"] = "MOVIMENTO",
+    ["Noclip"] = "Atravessar Paredes (Noclip)",
+    ["SpiderWalk"] = "Andar nas Paredes",
+    ["Infinity Jump"] = "Pulo Infinito",
+    ["Invisible"] = "Invisível",
     ["Misc"] = "Diversos",
     ["COOLDOWNS & MISC"] = "TEMPOS E DIVERSOS",
     ["Pistol & Knife CD HUD"] = "HUD de Cooldown (Pistola/Faca)",
     ["Enemy CD Tag (Feet)"] = "Tag de Cooldown Inimigo",
     ["Auto Collect Coins"] = "Coletar Moedas Automaticamente",
-    ["Visuals"] = "Visuais",
-    ["Player"] = "Jogador",
+    ["Auto Farm Event"] = "Auto Farm Evento",
     ["Settings"] = "Configurações",
-    ["AUTOMATION"] = "AUTOMAÇÃO",
-    ["TARGETING"] = "MIRA",
-    ["ESP"] = "ESP",
-    ["MOVEMENT"] = "MOVIMENTO",
     ["GLOBAL CONFIG"] = "CONFIGURAÇÃO GLOBAL",
-    ["Auto Farm"] = "Auto Farm",
-    ["Farm Mode"] = "Modo de Farm",
-    ["Nearest"] = "Mais Próximo",
-    ["Highest Level"] = "Maior Nível",
-    ["Boss Only"] = "Apenas Boss",
-    ["Teleport to Safe Zone"] = "Teleportar para Zona Segura",
-    ["Silent Aim"] = "Mira Silenciosa",
-    ["Silent Aim Keybind"] = "Tecla da Mira Silenciosa",
-    ["Hitboxes"] = "Partes do Corpo",
-    ["Head"] = "Cabeça",
-    ["Torso"] = "Tronco",
-    ["Left Arm"] = "Braço Esquerdo",
-    ["Right Arm"] = "Braço Direito",
-    ["FOV Radius"] = "Raio do FOV",
-    ["Player ESP"] = "ESP de Jogadores",
-    ["ESP Color"] = "Cor do ESP",
-    ["Show Health Bar"] = "Mostrar Barra de Vida",
-    ["Show Names"] = "Mostrar Nomes",
-    ["Show Distance"] = "Mostrar Distância",
-    ["WalkSpeed"] = "Velocidade",
-    ["JumpPower"] = "Força do Pulo",
     ["Interface Color"] = "Cor da Interface",
     ["Language"] = "Idioma",
     ["Panel Keybind"] = "Tecla do Painel",
