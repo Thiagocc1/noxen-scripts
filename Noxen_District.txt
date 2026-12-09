@@ -70,7 +70,6 @@ local state = {
     tofSilentAim = false,
     tofPrediction = 25,
     noWindowBlocked = false,
-    fastGesture = false,
     invisDive = false,
     invisFlow = false,
     antiKnock = false,
@@ -209,16 +208,6 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
                 if md.Magnitude > 0.05 then
                     hum.AutoRotate = false
                     lhrp.CFrame = CFrame.lookAt(lhrp.Position, lhrp.Position - md.Unit)
-                end
-            end
-        elseif state.fastGesture and not state.invisDive and not state.invisFlow then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            local lhrp = char:FindFirstChild("HumanoidRootPart")
-            if hum and lhrp and hum.Health > 0 and not hum.PlatformStand then
-                local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
-                if md.Magnitude > 0.05 then
-                    hum.AutoRotate = true
-                    lhrp.CFrame = lhrp.CFrame:Lerp(CFrame.lookAt(lhrp.Position, lhrp.Position + md.Unit), 0.85)
                 end
             end
         end
@@ -5068,9 +5057,6 @@ HelpersTab:AddToggle("No Window Blocked", SyncSavedToggle("No Window Blocked", "
     if DIST_API.setNoWindowBlocked then DIST_API.setNoWindowBlocked(v) else DIST_API.state.noWindowBlocked = v end
 end)
 if DIST_API.state.noWindowBlocked and DIST_API.setNoWindowBlocked then DIST_API.setNoWindowBlocked(true) end
-HelpersTab:AddToggle("Fast Gesture", SyncSavedToggle("Fast Gesture", "fastGesture", false), function(v)
-    DIST_API.state.fastGesture = v
-end)
 local tgInvisDive = HelpersTab:AddToggleWithKeybind("Invis Dive", false, Enum.KeyCode.B, function(v)
     if DIST_API.setInvisDive then DIST_API.setInvisDive(v) end
 end)
@@ -5322,7 +5308,6 @@ local HubI18nEnToPt = {
     ["Show Face Cone"] = "Mostrar Cone do Killer",
     ["MOVEMENT & SURVIVAL"] = "MOVIMENTO & SOBREVIVÊNCIA",
     ["No Window Blocked"] = "Passar Janela Bloqueada",
-    ["Fast Gesture"] = "Giro Rápido",
     ["Invis Dive"] = "Invisível no Chão (Fly)",
     ["Invis Flow"] = "Invisível com Clone",
     ["Silent Anim Trigger"] = "Disparar Animação Silenciosa",
