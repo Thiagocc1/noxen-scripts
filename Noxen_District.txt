@@ -11,6 +11,10 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local CoreGui = game:GetService("CoreGui")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+local ContextActionService = game:GetService("ContextActionService")
+local TeleportService = game:GetService("TeleportService")
 local LocalPlayer = Players.LocalPlayer
 local function getGuiParent()
     if typeof(gethui) == "function" then
@@ -44,8 +48,10 @@ local state = {
     showExits = false,
     showHooks = false,
     showZombies = false,
+    showTraps = false,
     showExitProg = false,
     autoSkillCheck = false,
+    autoTrapSkillCheck = false,
     instaVault = false,
     pistolAimbot = false,
     fullbright = false,
@@ -53,8 +59,22 @@ local state = {
     fovChanged = false,
     fovValue = math.floor((workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView) or 70),
     autoParry = false,
-    parryDist = 5,
+    parryDist = 13,
+    parryCircle = false,
+    parryFaceCheck = false,
+    parryFaceAngle = 80,
+    showFaceCone = false,
+    aimHead = false,
+    aimKiller = false,
+    aimSurvivor = false,
+    tofSilentAim = false,
+    tofPrediction = 25,
+    noWindowBlocked = false,
+    fastGesture = false,
+    invisDive = false,
+    invisFlow = false,
     antiKnock = false,
+    autoMoonwalk = false,
     noPickupSlow = false,
     isEn = false,
     destroyed = false,
@@ -67,7 +87,11 @@ local state = {
     exitColor = Color3.fromRGB(220, 70, 255),
     hookColor = Color3.fromRGB(255, 85, 170),
     zombieColor = Color3.fromRGB(160, 255, 90),
+    trapColor = Color3.fromRGB(255, 70, 70),
 }
+if getgenv then
+    getgenv()._NoxenDistState = state
+end
 local isKillerPlayer
 local extraConns = {}
 local defaultFov = state.fovValue
@@ -177,6 +201,27 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
                 hum.Health = 100
             end
         end
+        if state.autoMoonwalk then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local lhrp = char:FindFirstChild("HumanoidRootPart")
+            if hum and lhrp then
+                local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+                if md.Magnitude > 0.05 then
+                    hum.AutoRotate = false
+                    lhrp.CFrame = CFrame.lookAt(lhrp.Position, lhrp.Position - md.Unit)
+                end
+            end
+        elseif state.fastGesture and not state.invisDive and not state.invisFlow then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local lhrp = char:FindFirstChild("HumanoidRootPart")
+            if hum and lhrp and hum.Health > 0 and not hum.PlatformStand then
+                local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+                if md.Magnitude > 0.05 then
+                    hum.AutoRotate = true
+                    lhrp.CFrame = lhrp.CFrame:Lerp(CFrame.lookAt(lhrp.Position, lhrp.Position + md.Unit), 0.85)
+                end
+            end
+        end
         if state.noPickupSlow and isKillerPlayer(LocalPlayer, char) then
             local lhrp = char:FindFirstChild("HumanoidRootPart")
             local hum = char:FindFirstChildOfClass("Humanoid")
@@ -224,6 +269,59 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
                 end
             end
         end
+        if state.aimHead or state.aimKiller or state.aimSurvivor then
+            local cam = workspace.CurrentCamera
+            if cam then
+                local rmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or (_G._NoxenMobAimKiller == true)
+                local lmbHeld = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (_G._NoxenMobAimSurv == true)
+                local targetPos = nil
+                if state.aimHead and rmbHeld then
+                    for _, plr in ipairs(Players:GetPlayers()) do
+                        if plr ~= LocalPlayer and plr.Character and isKillerPlayer(plr, plr.Character) then
+                            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                            local head = plr.Character:FindFirstChild("Head")
+                            if hum and hum.Health > 0 and head then
+                                targetPos = head.Position + Vector3.new(0, 1, 0)
+                                break
+                            end
+                        end
+                    end
+                elseif state.aimKiller and rmbHeld then
+                    for _, plr in ipairs(Players:GetPlayers()) do
+                        if plr ~= LocalPlayer and plr.Character and isKillerPlayer(plr, plr.Character) then
+                            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                            local part = plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso") or plr.Character:FindFirstChild("HumanoidRootPart")
+                            if hum and hum.Health > 0 and part then
+                                targetPos = part.Position
+                                break
+                            end
+                        end
+                    end
+                elseif state.aimSurvivor and lmbHeld then
+                    local lhrp = char:FindFirstChild("HumanoidRootPart")
+                    if lhrp then
+                        local bestDist = math.huge
+                        for _, plr in ipairs(Players:GetPlayers()) do
+                            if plr ~= LocalPlayer and plr.Character and not isKillerPlayer(plr, plr.Character) then
+                                local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                                local root = plr.Character:FindFirstChild("HumanoidRootPart")
+                                local part = plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso") or root
+                                if hum and hum.Health > 0 and root and part then
+                                    local d = (root.Position - lhrp.Position).Magnitude
+                                    if d < bestDist then
+                                        bestDist = d
+                                        targetPos = part.Position
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if targetPos then
+                    cam.CFrame = CFrame.lookAt(cam.CFrame.Position, targetPos)
+                end
+            end
+        end
     end
     if workspace.CurrentCamera and state.fovValue and state.fovValue ~= defaultFov then
         if state.fovChanged and workspace.CurrentCamera then
@@ -231,67 +329,46 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
     end
     end
 end))
-task.spawn(function()
-    local lastParry = 0
-    while not state.destroyed do
-        task.wait(0.08)
-        if state.autoParry and (os.clock() - lastParry > 2.5) then
-            local char = LocalPlayer.Character
-            local lhrp = char and char:FindFirstChild("HumanoidRootPart")
-            if char and lhrp and not isKillerPlayer(LocalPlayer, char) then
-                local eq = tostring(LocalPlayer:GetAttribute("EquippedItem") or ""):lower()
-                local tool = char:FindFirstChildOfClass("Tool")
-                local tn = tool and tool.Name:lower() or ""
-                if eq:find("parry") or eq:find("dagger") or tn:find("parry") or tn:find("dagger") then
-                    for _, plr in ipairs(Players:GetPlayers()) do
-                        if plr ~= LocalPlayer and plr.Character and isKillerPlayer(plr, plr.Character) then
-                            local khrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                            if khrp and (khrp.Position - lhrp.Position).Magnitude <= (state.parryDist or 5) then
-                                lastParry = os.clock()
-                                local usedClient = false
-                                if activeParryClient and type(activeParryClient.CanUse) == "function" and type(activeParryClient.Parry) == "function" then
-                                    local okCan, can = pcall(function() return activeParryClient:CanUse() end)
-                                    if okCan and can then
-                                        pcall(function() activeParryClient:Parry() end)
-                                        usedClient = true
-                                    end
-                                end
-                                if not usedClient then
-                                    local itemKey = (KeybindsConfig and typeof(KeybindsConfig.getRaw) == "function" and KeybindsConfig.getRaw("item")) or tostring(LocalPlayer:GetAttribute("kb_item") or "MouseButton2")
-                                    local fakeInput
-                                    if itemKey == "MouseButton1" or itemKey == "MouseButton2" then
-                                        fakeInput = { UserInputType = Enum.UserInputType[itemKey], KeyCode = Enum.KeyCode.Unknown, UserInputState = Enum.UserInputState.Begin }
-                                    else
-                                        fakeInput = { UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode[itemKey] or Enum.KeyCode.Q, UserInputState = Enum.UserInputState.Begin }
-                                    end
-                                    if typeof(getconnections) == "function" then
-                                        for _, c in ipairs(getconnections(UserInputService.InputBegan)) do
-                                            pcall(function() c:Fire(fakeInput, false) end)
-                                        end
-                                    end
-                                    pcall(function()
-                                        if itemKey == "MouseButton1" then
-                                            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-                                            task.delay(0.05, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 1) end) end)
-                                        elseif itemKey == "MouseButton2" then
-                                            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 1)
-                                            task.delay(0.05, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 1) end) end)
-                                        else
-                                            local kc = Enum.KeyCode[itemKey] or Enum.KeyCode.Q
-                                            VirtualInputManager:SendKeyEvent(true, kc, false, game)
-                                            task.delay(0.05, function() pcall(function() VirtualInputManager:SendKeyEvent(false, kc, false, game) end) end)
-                                        end
-                                    end)
-                                end
-                                break
-                            end
-                        end
-                    end
-                end
-            end
+local function isKillerFacingPlayer(killerRoot, myRoot)
+    if not state.parryFaceCheck then return true end
+    if not killerRoot or not myRoot then return false end
+    local look = killerRoot.CFrame.LookVector
+    local flatLook = Vector3.new(look.X, 0, look.Z)
+    local toPlayer = Vector3.new(myRoot.Position.X - killerRoot.Position.X, 0, myRoot.Position.Z - killerRoot.Position.Z)
+    if flatLook.Magnitude < 0.001 or toPlayer.Magnitude < 0.001 then return true end
+    local dot = math.clamp(flatLook.Unit:Dot(toPlayer.Unit), -1, 1)
+    local angleDeg = math.deg(math.acos(dot))
+    return angleDeg <= ((tonumber(state.parryFaceAngle) or 80) * 0.5)
+end
+local function executeParryAction()
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    local dagger = char:FindFirstChild("Parrying Dagger") or (bp and bp:FindFirstChild("Parrying Dagger"))
+    if not dagger then return false end
+    if bp and dagger.Parent == bp then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            pcall(function() hum:EquipTool(dagger) end)
+            task.wait(0.05)
         end
     end
-end)
+    local itemKey = (KeybindsConfig and typeof(KeybindsConfig.getRaw) == "function" and KeybindsConfig.getRaw("item")) or tostring(LocalPlayer:GetAttribute("kb_item") or "MouseButton2")
+    pcall(function()
+        if itemKey == "MouseButton1" then
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+            task.delay(0.05, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 1) end) end)
+        elseif itemKey == "MouseButton2" then
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 1)
+            task.delay(0.05, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 1) end) end)
+        else
+            local kc = Enum.KeyCode[itemKey] or Enum.KeyCode.Q
+            VirtualInputManager:SendKeyEvent(true, kc, false, game)
+            task.delay(0.05, function() pcall(function() VirtualInputManager:SendKeyEvent(false, kc, false, game) end) end)
+        end
+    end)
+    return true
+end
 local plrHls = {}
 local plrTags = {}
 local genHls = {}
@@ -299,6 +376,7 @@ local genTags = {}
 local winHls = {}
 local hookHls = {}
 local zombieHls = {}
+local trapHls = {}
 local palHls = {}
 local exitHls = {}
 local exitTags = {}
@@ -318,6 +396,9 @@ local function clearHookVisuals(hk)
 end
 local function clearZombieVisuals(z)
     if zombieHls[z] then pcall(function() zombieHls[z]:Destroy() end) zombieHls[z] = nil end
+end
+local function clearTrapVisuals(tr)
+    if trapHls[tr] then pcall(function() trapHls[tr]:Destroy() end) trapHls[tr] = nil end
 end
 local function clearPalletVisuals(pal)
     if palHls[pal] then pcall(function() palHls[pal]:Destroy() end) palHls[pal] = nil end
@@ -343,6 +424,45 @@ isKillerPlayer = function(plr, char)
         return true
     end
     return false
+end
+local validKillersMap = {}
+pcall(function()
+    local rsKillers = ReplicatedStorage:FindFirstChild("Killers")
+    if rsKillers then
+        for _, v in ipairs(rsKillers:GetChildren()) do
+            if v:IsA("Folder") and not string.match(v.Name, "!") and v.Name ~= "Killer" then
+                validKillersMap[v.Name] = true
+            end
+        end
+    end
+end)
+local function getKillerName(plr, char)
+    local attrNames = { "Killer", "KillerName", "EquippedKiller", "SelectedKiller", "KillerType", "Character", "Monster" }
+    for _, n in ipairs(attrNames) do
+        local v = (char and char:GetAttribute(n)) or (plr and plr:GetAttribute(n))
+        if type(v) == "string" and v ~= "" then
+            return v
+        end
+    end
+    if plr then
+        for _, v in pairs(plr:GetAttributes()) do
+            if type(v) == "string" and validKillersMap[v] then return v end
+        end
+        for _, ch in ipairs(plr:GetChildren()) do
+            if ch:IsA("StringValue") and validKillersMap[ch.Value] then return ch.Value end
+            if ch:IsA("ObjectValue") and ch.Value and validKillersMap[ch.Value.Name] then return ch.Value.Name end
+        end
+    end
+    if char then
+        for _, v in pairs(char:GetAttributes()) do
+            if type(v) == "string" and validKillersMap[v] then return v end
+        end
+        for _, ch in ipairs(char:GetChildren()) do
+            if ch:IsA("StringValue") and validKillersMap[ch.Value] then return ch.Value end
+            if ch:IsA("ObjectValue") and ch.Value and validKillersMap[ch.Value.Name] then return ch.Value.Name end
+        end
+    end
+    return nil
 end
 local function getGenProgress(gen)
     local attrNames = { "RepairProgress", "Progress", "Percentage", "Percent", "Repair" }
@@ -373,20 +493,34 @@ local function getGenAdornee(gen)
 end
 local lastGenPct = {}
 local genRegressing = {}
-local mapCache = { gens = {}, windows = {}, pallets = {}, exits = {}, hooks = {}, zombies = {} }
+local mapCache = { gens = {}, windows = {}, pallets = {}, exits = {}, hooks = {}, zombies = {}, traps = {} }
 local lastMapScan = 0
 table.insert(extraConns, workspace.ChildAdded:Connect(function(c)
-    if not state.destroyed and (c.Name == "Map" or c.Name == "Interractables") then
+    if state.destroyed then return end
+    local ln = c.Name:lower()
+    if c.Name == "Map" or c.Name == "Interractables" or ln:find("trap") or ln:find("armadilha") then
         lastMapScan = 0
     end
 end))
 table.insert(extraConns, workspace.ChildRemoved:Connect(function(c)
-    if not state.destroyed and (c.Name == "Map" or c.Name == "Interractables") then
+    if state.destroyed then return end
+    local ln = c.Name:lower()
+    if c.Name == "Map" or c.Name == "Interractables" or ln:find("trap") or ln:find("armadilha") then
         lastMapScan = 0
     end
 end))
+local function hasInvisAncestor(inst, stopAt)
+    local p = inst.Parent
+    while p and p ~= stopAt and p ~= workspace do
+        if p.Name:lower():find("invis") then
+            return true
+        end
+        p = p.Parent
+    end
+    return false
+end
 local function refreshMapCache()
-    local gens, wins, pals, exits, hooks, zombies = {}, {}, {}, {}, {}, {}
+    local gens, wins, pals, exits, hooks, zombies, traps = {}, {}, {}, {}, {}, {}, {}
     local seen = {}
     local roots = { workspace:FindFirstChild("Map"), workspace:FindFirstChild("Interractables") }
     for _, r in ipairs(roots) do
@@ -400,19 +534,20 @@ local function refreshMapCache()
                             table.insert(gens, d)
                         end
                     elseif ln:find("newpallet") then
-                        if not seen[d] and not ln:find("invis") then
-                            local isInvis = false
-                            local p = d.Parent
-                            while p and p ~= r do
-                                if p.Name:lower():find("invis") then
-                                    isInvis = true
-                                    break
+                        if not seen[d] and not ln:find("invis") and not hasInvisAncestor(d, r) then
+                            seen[d] = true
+                            table.insert(pals, d)
+                        end
+                    elseif ln:find("trap") or ln:find("beartrap") or ln:find("armadilha") then
+                        if (d:IsA("Model") or d:IsA("BasePart")) and not seen[d] and not ln:find("invis") and not hasInvisAncestor(d, r) then
+                            seen[d] = true
+                            table.insert(traps, d)
+                        elseif d:IsA("Folder") then
+                            for _, ch in ipairs(d:GetChildren()) do
+                                if (ch:IsA("Model") or ch:IsA("BasePart")) and not seen[ch] and not ch.Name:lower():find("invis") and not hasInvisAncestor(ch, d) then
+                                    seen[ch] = true
+                                    table.insert(traps, ch)
                                 end
-                                p = p.Parent
-                            end
-                            if not isInvis then
-                                seen[d] = true
-                                table.insert(pals, d)
                             end
                         end
                     elseif ln:find("window") then
@@ -454,13 +589,23 @@ local function refreshMapCache()
         end
     end
     for _, d in ipairs(workspace:GetChildren()) do
-        if d:IsA("Model") and not seen[d] and not Players:GetPlayerFromCharacter(d) then
-            local ln = d.Name:lower()
-            if (ln:find("zombie") or ln:find("undead") or ln:find("infected") or ln:find("walker")) and d:FindFirstChildOfClass("Humanoid") then
+        local ln = d.Name:lower()
+        if (d:IsA("Model") or d:IsA("BasePart")) and not seen[d] and not Players:GetPlayerFromCharacter(d) then
+            if (ln:find("trap") or ln:find("beartrap") or ln:find("armadilha")) and not ln:find("invis") then
+                seen[d] = true
+                table.insert(traps, d)
+            elseif d:IsA("Model") and (ln:find("zombie") or ln:find("undead") or ln:find("infected") or ln:find("walker")) and d:FindFirstChildOfClass("Humanoid") then
                 seen[d] = true
                 table.insert(zombies, d)
             end
-        elseif d:IsA("Folder") and (d.Name:lower():find("zombie") or d.Name:lower() == "npcs") then
+        elseif d:IsA("Folder") and ln:find("trap") then
+            for _, t in ipairs(d:GetChildren()) do
+                if (t:IsA("Model") or t:IsA("BasePart")) and not seen[t] and not t.Name:lower():find("invis") then
+                    seen[t] = true
+                    table.insert(traps, t)
+                end
+            end
+        elseif d:IsA("Folder") and (ln:find("zombie") or ln == "npcs") then
             for _, z in ipairs(d:GetChildren()) do
                 if z:IsA("Model") and not seen[z] and z:FindFirstChildOfClass("Humanoid") then
                     seen[z] = true
@@ -475,6 +620,7 @@ local function refreshMapCache()
     mapCache.exits = exits
     mapCache.hooks = hooks
     mapCache.zombies = zombies
+    mapCache.traps = traps
 end
 local lastTick = 0
 local connLoop = RunService.Heartbeat:Connect(function()
@@ -494,6 +640,7 @@ local connLoop = RunService.Heartbeat:Connect(function()
         for ex, _ in pairs(exitHls) do clearExitVisuals(ex) end
         for hk, _ in pairs(hookHls) do clearHookVisuals(hk) end
         for z, _ in pairs(zombieHls) do clearZombieVisuals(z) end
+        for tr, _ in pairs(trapHls) do clearTrapVisuals(tr) end
         return
     end
     local lpChar = LocalPlayer.Character
@@ -548,7 +695,11 @@ local connLoop = RunService.Heartbeat:Connect(function()
                     bg.Adornee = head
                     local info = bg:FindFirstChild("Info")
                     if info then
-                        local tag = isK and "[KILLER] " or ""
+                        local tag = ""
+                        if isK then
+                            local kName = getKillerName(plr, char)
+                            tag = kName and string.format("[KILLER: %s] ", kName) or "[KILLER] "
+                        end
                         info.Text = tag .. plr.DisplayName
                         info.TextColor3 = col
                     end
@@ -596,7 +747,7 @@ local connLoop = RunService.Heartbeat:Connect(function()
                         if bg then pcall(function() bg:Destroy() end) end
                         bg = Instance.new("BillboardGui")
                         bg.Size = UDim2.fromOffset(140, 22)
-                        bg.StudsOffset = Vector3.new(0, 3.0, 0)
+                        bg.StudsOffset = Vector3.new(0, 1.5, 0)
                         bg.AlwaysOnTop = true
                         bg.Parent = espFolder
                         local lbl = Instance.new("TextLabel")
@@ -610,7 +761,7 @@ local connLoop = RunService.Heartbeat:Connect(function()
                         lbl.Parent = bg
                         genTags[gen] = bg
                     end
-                    bg.Adornee = part
+                    bg.Adornee = gen:IsA("Model") and gen or part
                     local info = bg:FindFirstChild("Info")
                     if info then
                         local isReg = (gen:GetAttribute("Regressing") == true) or (gen:GetAttribute("IsRegressing") == true)
@@ -761,6 +912,33 @@ local connLoop = RunService.Heartbeat:Connect(function()
     else
         for z, _ in pairs(zombieHls) do clearZombieVisuals(z) end
     end
+    if state.showTraps then
+        local seenT = {}
+        for _, tr in ipairs(mapCache.traps or {}) do
+            if tr and tr.Parent then
+                seenT[tr] = true
+                local hl = trapHls[tr]
+                if not hl or hl.Parent ~= espFolder then
+                    if hl then pcall(function() hl:Destroy() end) end
+                    hl = Instance.new("Highlight")
+                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    hl.FillTransparency = 0.55
+                    hl.OutlineTransparency = 0.05
+                    hl.Parent = espFolder
+                    trapHls[tr] = hl
+                end
+                hl.Adornee = tr
+                hl.FillColor = state.trapColor
+                hl.OutlineColor = state.trapColor
+                hl.Enabled = true
+            end
+        end
+        for tr, _ in pairs(trapHls) do
+            if not seenT[tr] then clearTrapVisuals(tr) end
+        end
+    else
+        for tr, _ in pairs(trapHls) do clearTrapVisuals(tr) end
+    end
     if state.showExits then
         local seenE = {}
         for _, ex in ipairs(mapCache.exits) do
@@ -826,65 +1004,869 @@ end)
 if not okKB then KeybindsConfig = nil end
 local triggeredThisCheck = false
 local lastGoalRot = nil
+local lastLineRot = nil
+if not (getgenv and getgenv()._NoxenTrapSkillHooked) and hookmetamethod and getnamecallmethod then
+    if getgenv then getgenv()._NoxenTrapSkillHooked = true end
+    local oldTrapNc
+    oldTrapNc = hookmetamethod(game, "__namecall", function(self, ...)
+        local st = getgenv and getgenv()._NoxenDistState
+        if st and not st.destroyed and st.autoTrapSkillCheck and not checkcaller() and getnamecallmethod() == "FireServer" and self.Name == "TrapSkillResult" then
+            local args = { ... }
+            for i, v in ipairs(args) do
+                if type(v) == "boolean" then
+                    args[i] = true
+                elseif type(v) == "string" then
+                    local low = string.lower(v)
+                    if low == "fail" or low == "miss" or low == "bad" then
+                        args[i] = "Perfect"
+                    end
+                end
+            end
+            return oldTrapNc(self, table.unpack(args))
+        end
+        return oldTrapNc(self, ...)
+    end)
+end
+local function fireSkillCheckInput(actionBtn)
+    local keyName = (KeybindsConfig and typeof(KeybindsConfig.getRaw) == "function" and KeybindsConfig.getRaw("skillcheck")) or "Space"
+    local fakeInput
+    if keyName == "MouseButton1" or keyName == "MouseButton2" then
+        fakeInput = { UserInputType = Enum.UserInputType[keyName], KeyCode = Enum.KeyCode.Unknown, UserInputState = Enum.UserInputState.Begin }
+    else
+        fakeInput = { UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode[keyName] or Enum.KeyCode.Space, UserInputState = Enum.UserInputState.Begin }
+    end
+    if typeof(getconnections) == "function" then
+        for _, c in ipairs(getconnections(UserInputService.InputBegan)) do
+            pcall(function() c:Fire(fakeInput, false) end)
+        end
+    end
+    pcall(function()
+        if keyName == "MouseButton1" then
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+            task.delay(0.03, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 1) end) end)
+        elseif keyName == "MouseButton2" then
+            VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 1)
+            task.delay(0.03, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 1) end) end)
+        else
+            local kc = Enum.KeyCode[keyName] or Enum.KeyCode.Space
+            VirtualInputManager:SendKeyEvent(true, kc, false, game)
+            task.delay(0.03, function() pcall(function() VirtualInputManager:SendKeyEvent(false, kc, false, game) end) end)
+        end
+    end)
+    if actionBtn and actionBtn.Parent then
+        pcall(function()
+            if actionBtn:IsA("GuiButton") then actionBtn:Activate() end
+        end)
+        if typeof(firesignal) == "function" then
+            pcall(firesignal, actionBtn.MouseButton1Down)
+        end
+    end
+end
 local connSkill = RunService.RenderStepped:Connect(function()
-    if state.destroyed or not state.autoSkillCheck then return end
+    if state.destroyed or (not state.autoSkillCheck and not state.autoTrapSkillCheck) then return end
     local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
     local scGui = pg and pg:FindFirstChild("SkillCheckPromptGui")
-    if not scGui or not scGui.Enabled then
+    local frame = scGui and (scGui:FindFirstChild("Check") or scGui:FindFirstChildWhichIsA("Frame"))
+    if not scGui or not scGui.Enabled or not frame or not frame.Visible then
         triggeredThisCheck = false
         lastGoalRot = nil
+        lastLineRot = nil
         return
     end
-    local frame = scGui:FindFirstChild("Check") or scGui:FindFirstChildWhichIsA("Frame")
-    if not frame or not frame.Visible then
+    local line = frame:FindFirstChild("Line") or scGui:FindFirstChild("Line", true)
+    local goal = frame:FindFirstChild("Goal") or scGui:FindFirstChild("Goal", true)
+    local trapGoal = frame:FindFirstChild("TrapGoal") or scGui:FindFirstChild("TrapGoal", true)
+    local trapPerfect = frame:FindFirstChild("TrapPerfect") or scGui:FindFirstChild("TrapPerfect", true)
+    local actionBtn = frame:FindFirstChild("Action") or scGui:FindFirstChild("Action", true)
+    local isTrapSkill = (trapGoal and trapGoal.Visible) or (trapPerfect and trapPerfect.Visible)
+    if not line or not line.Visible then
         triggeredThisCheck = false
         lastGoalRot = nil
+        lastLineRot = nil
         return
     end
-    local line = frame:FindFirstChild("Line")
-    local goal = frame:FindFirstChild("Goal")
-    if not (line and goal and line.Visible and goal.Visible) then
+    if isTrapSkill then
+        if not state.autoTrapSkillCheck then return end
+        local targetObj = (trapPerfect and trapPerfect.Visible and trapPerfect) or trapGoal
+        if not targetObj then return end
+        local curLineRot = (tonumber(line.Rotation) or 0) % 360
+        local curTargetRot = (tonumber(targetObj.Rotation) or 0) % 360
+        if lastLineRot ~= nil and ((curLineRot - lastLineRot) % 360) > 300 then
+            triggeredThisCheck = false
+        end
+        if lastGoalRot ~= nil and math.abs(curTargetRot - lastGoalRot) > 1 then
+            triggeredThisCheck = false
+        end
+        lastLineRot = curLineRot
+        lastGoalRot = curTargetRot
+        local diff = (curLineRot - curTargetRot) % 360
+        if not triggeredThisCheck and diff >= 105 and diff <= 113 then
+            triggeredThisCheck = true
+            fireSkillCheckInput(actionBtn)
+            task.delay(0.12, function()
+                triggeredThisCheck = false
+            end)
+        end
+        return
+    end
+    if not state.autoSkillCheck or not goal or not goal.Visible then
         triggeredThisCheck = false
         lastGoalRot = nil
+        lastLineRot = nil
         return
     end
-    local lRot = line.Rotation
-    local gRot = goal.Rotation
+    local lRot = (tonumber(line.Rotation) or 0) % 360
+    local gRot = (tonumber(goal.Rotation) or 0) % 360
     if lastGoalRot ~= nil and math.abs(gRot - lastGoalRot) > 0.5 then
         triggeredThisCheck = false
     end
-    if not triggeredThisCheck and lRot >= (gRot + 103) and lRot <= (gRot + 115) then
+    local diff = (lRot - gRot) % 360
+    if not triggeredThisCheck and diff >= 103 and diff <= 115 then
         triggeredThisCheck = true
         lastGoalRot = gRot
-        local keyName = (KeybindsConfig and typeof(KeybindsConfig.getRaw) == "function" and KeybindsConfig.getRaw("skillcheck")) or "Space"
-        local fakeInput
-        if keyName == "MouseButton1" or keyName == "MouseButton2" then
-            fakeInput = { UserInputType = Enum.UserInputType[keyName], KeyCode = Enum.KeyCode.Unknown, UserInputState = Enum.UserInputState.Begin }
-        else
-            fakeInput = { UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode[keyName] or Enum.KeyCode.Space, UserInputState = Enum.UserInputState.Begin }
-        end
-        if typeof(getconnections) == "function" then
-            for _, c in ipairs(getconnections(UserInputService.InputBegan)) do
-                pcall(function() c:Fire(fakeInput, false) end)
-            end
-        end
-        pcall(function()
-            if keyName == "MouseButton1" then
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-                task.delay(0.03, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 1) end) end)
-            elseif keyName == "MouseButton2" then
-                VirtualInputManager:SendMouseButtonEvent(0, 0, 1, true, game, 1)
-                task.delay(0.03, function() pcall(function() VirtualInputManager:SendMouseButtonEvent(0, 0, 1, false, game, 1) end) end)
-            else
-                local kc = Enum.KeyCode[keyName] or Enum.KeyCode.Space
-                VirtualInputManager:SendKeyEvent(true, kc, false, game)
-                task.delay(0.03, function() pcall(function() VirtualInputManager:SendKeyEvent(false, kc, false, game) end) end)
-            end
-        end)
+        fireSkillCheckInput(actionBtn)
     end
 end)
+
+-- Section 1: Animation-Driven Auto Parry, Parry Circle, Face Cone
+local KILLER_ATTACK_ANIMS = {
+    SLASHER = { ["129626174716003"] = true, ["113691709436161"] = true },
+    ABYS = { ["125430111937587"] = true, ["101636125032002"] = true },
+    MYERS = { ["117042998468241"] = true, ["133963973694098"] = true },
+    VEIL = { ["84926129581106"] = true, ["81963230963908"] = true },
+    JEFF = { ["93902163029544"] = true, ["75618342544502"] = true, ["104540716539347"] = true, ["79310600168078"] = true },
+    BUTCHER = { ["127417297154354"] = true, ["83333467665074"] = true },
+    MASKED = { ["105374834496520"] = true, ["111920872708571"] = true, ["106871536134254"] = true, ["138720291317243"] = true, ["115244153053858"] = true, ["130593238885843"] = true },
+    CURE = { ["135002183282873"] = true, ["121216847022485"] = true },
+    HIDDEN = { ["113255068724446"] = true, ["74968262036854"] = true, ["98163597193511"] = true },
+}
+local ALL_ATTACK_ANIMS = {}
+for _, pool in pairs(KILLER_ATTACK_ANIMS) do
+    for id in pairs(pool) do ALL_ATTACK_ANIMS[id] = true end
+end
+local LUNGE_ANIM_IDS = {
+    SLASHER = "rbxassetid://129626174716003",
+    ABYS = "rbxassetid://125430111937587",
+    MYERS = "rbxassetid://117042998468241",
+    VEIL = "rbxassetid://84926129581106",
+    JEFF = "rbxassetid://93902163029544",
+    BUTCHER = "rbxassetid://127417297154354",
+    MASKED = "rbxassetid://105374834496520",
+    CURE = "rbxassetid://135002183282873",
+    HIDDEN = "rbxassetid://113255068724446",
+}
+local animIdCache = setmetatable({}, { __mode = "k" })
+local function getNumericAnimId(animObj)
+    if not animObj then return nil end
+    local cached = animIdCache[animObj]
+    if cached ~= nil then return cached or nil end
+    local num = string.match(tostring(animObj.AnimationId or ""), "%d+")
+    animIdCache[animObj] = num or false
+    return num
+end
+local function getAttackPoolForKiller(kType)
+    local lower = string.lower(tostring(kType or ""))
+    if string.find(lower, "slasher") then return KILLER_ATTACK_ANIMS.SLASHER
+    elseif string.find(lower, "abys") then return KILLER_ATTACK_ANIMS.ABYS
+    elseif string.find(lower, "myers") then return KILLER_ATTACK_ANIMS.MYERS
+    elseif string.find(lower, "veil") then return KILLER_ATTACK_ANIMS.VEIL
+    elseif string.find(lower, "butcher") or string.find(lower, "bucther") then return KILLER_ATTACK_ANIMS.BUTCHER
+    elseif string.find(lower, "masked") then return KILLER_ATTACK_ANIMS.MASKED
+    elseif string.find(lower, "cure") then return KILLER_ATTACK_ANIMS.CURE
+    elseif string.find(lower, "hidden") then return KILLER_ATTACK_ANIMS.HIDDEN
+    elseif string.find(lower, "jeff") then return KILLER_ATTACK_ANIMS.JEFF end
+    return ALL_ATTACK_ANIMS
+end
+local function isKillerAttackTrack(track, kName)
+    if not track or not track.Animation then return false end
+    local nid = getNumericAnimId(track.Animation)
+    if nid then
+        local pool = getAttackPoolForKiller(kName)
+        if pool[nid] or ALL_ATTACK_ANIMS[nid] then
+            return true
+        end
+    end
+    local comb = (tostring(track.Name or "") .. " " .. tostring(track.Animation.Name or "")):lower()
+    if comb:find("attack") or comb:find("slash") or comb:find("swing") or comb:find("lunge") or comb:find("hit") or comb:find("m1") or comb:find("strike") or comb:find("stab") then
+        return true
+    end
+    return false
+end
+
+local lastParryAttempt = 0
+local function triggerParryWithThrottle()
+    if not state.autoParry or not LocalPlayer.Character then return end
+    local char = LocalPlayer.Character
+    local eq = tostring(LocalPlayer:GetAttribute("EquippedItem") or ""):lower()
+    local tool = char:FindFirstChildOfClass("Tool")
+    local tn = tool and tool.Name:lower() or ""
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    local hasDagger = eq:find("parry") or eq:find("dagger") or tn:find("parry") or tn:find("dagger")
+        or (bp and (bp:FindFirstChild("Parrying Dagger") ~= nil))
+    if not hasDagger then return end
+    local now = os.clock()
+    if (now - lastParryAttempt) < 1.2 then return end
+    lastParryAttempt = now
+    task.spawn(executeParryAction)
+end
+
+-- Watch killer animations for Auto Parry
+local trackedKillerAnimators = setmetatable({}, { __mode = "k" })
+local function evaluateKillerTrack(track, char, plr)
+    if state.destroyed or not LocalPlayer.Character or not track or not track.Animation then return end
+    local myRoot = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local killerRoot = char:FindFirstChild("HumanoidRootPart")
+    local distance = (myRoot and killerRoot) and (myRoot.Position - killerRoot.Position).Magnitude or math.huge
+    if state.autoParry then
+        local kName = getKillerName(plr, char)
+        if isKillerAttackTrack(track, kName) and distance <= (tonumber(state.parryDist) or 13) and isKillerFacingPlayer(killerRoot, myRoot) then
+            triggerParryWithThrottle()
+        end
+    end
+end
+local function watchKillerChar(char, plr)
+    local hum = char:WaitForChild("Humanoid", 5)
+    local anim = hum and hum:WaitForChild("Animator", 5)
+    if not anim or state.destroyed then return end
+    trackedKillerAnimators[plr] = { animator = anim, char = char }
+    table.insert(extraConns, anim.AnimationPlayed:Connect(function(track)
+        if state.destroyed or not isKillerPlayer(plr, char) then return end
+        evaluateKillerTrack(track, char, plr)
+    end))
+end
+for _, p in ipairs(Players:GetPlayers()) do
+    if p ~= LocalPlayer then
+        if p.Character then task.spawn(watchKillerChar, p.Character, p) end
+        table.insert(extraConns, p.CharacterAdded:Connect(function(c) task.spawn(watchKillerChar, c, p) end))
+    end
+end
+table.insert(extraConns, Players.PlayerAdded:Connect(function(p)
+    if p ~= LocalPlayer then
+        table.insert(extraConns, p.CharacterAdded:Connect(function(c) task.spawn(watchKillerChar, c, p) end))
+    end
+end))
+do
+    local tapAccum = 0
+    table.insert(extraConns, RunService.Heartbeat:Connect(function(dt)
+        if state.destroyed or not state.autoParry then return end
+        tapAccum = tapAccum + dt
+        if tapAccum < 0.03 then return end
+        tapAccum = 0
+        local myChar = LocalPlayer.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myRoot or isKillerPlayer(LocalPlayer, myChar) then return end
+        local maxRange = tonumber(state.parryDist) or 13
+        local maxRangeSq = maxRange * maxRange
+        for plr, info in pairs(trackedKillerAnimators) do
+            if plr and plr.Parent and info.char and info.char.Parent and isKillerPlayer(plr, info.char) then
+                local anim = info.animator
+                local kRoot = info.char:FindFirstChild("HumanoidRootPart")
+                if anim and anim.Parent and kRoot then
+                    local delta = myRoot.Position - kRoot.Position
+                    if ((delta.X * delta.X) + (delta.Y * delta.Y) + (delta.Z * delta.Z)) <= maxRangeSq then
+                        if isKillerFacingPlayer(kRoot, myRoot) then
+                            for _, track in ipairs(anim:GetPlayingAnimationTracks()) do
+                                if track.IsPlaying and isKillerAttackTrack(track, getKillerName(plr, info.char)) then
+                                    triggerParryWithThrottle()
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end))
+end
+
+-- Parry Circle & Killer Face Cone visuals
+local parryRingFolder = Instance.new("Folder")
+parryRingFolder.Name = "NoxenParryCircle"
+parryRingFolder.Parent = workspace
+local RING_SEGMENTS = 28
+local ringParts = table.create(RING_SEGMENTS)
+for i = 1, RING_SEGMENTS do
+    local seg = Instance.new("Part")
+    seg.Name = "RingSeg_" .. i
+    seg.Anchored = true
+    seg.CanCollide = false
+    seg.CanQuery = false
+    seg.CanTouch = false
+    seg.CastShadow = false
+    seg.Material = Enum.Material.Neon
+    seg.Transparency = 1
+    seg.Color = Color3.fromRGB(255, 0, 0)
+    seg.Size = Vector3.new(0.16, 0.06, 1.4)
+    seg.Parent = parryRingFolder
+    ringParts[i] = seg
+end
+
+local coneFolder = Instance.new("Folder")
+coneFolder.Name = "NoxenKillerFaceCone"
+coneFolder.Parent = workspace
+local ARC_SEGMENTS = 8
+local TOTAL_CONE_PARTS = 3 + ARC_SEGMENTS
+local coneParts = table.create(TOTAL_CONE_PARTS)
+local coneCFrames = table.create(TOTAL_CONE_PARTS)
+local function makeConeBar(name, idx)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = false
+    p.Material = Enum.Material.Neon
+    p.Transparency = 1
+    p.Color = Color3.fromRGB(255, 255, 255)
+    p.Size = Vector3.new(0.14, 0.06, 1)
+    p.Parent = coneFolder
+    coneParts[idx] = p
+    coneCFrames[idx] = CFrame.identity
+    return p
+end
+local coneLeft = makeConeBar("ConeLeftEdge", 1)
+local coneRight = makeConeBar("ConeRightEdge", 2)
+local coneCenter = makeConeBar("ConeCenterLine", 3)
+local coneArcs = table.create(ARC_SEGMENTS)
+for i = 1, ARC_SEGMENTS do
+    coneArcs[i] = makeConeBar("ConeArc_" .. i, 3 + i)
+end
+local isConeVisible = false
+local lastConeRadius = -1
+local lastConeAngle = -1
+local lastInRangeState = nil
+local cachedKRoot, cachedKHum = nil, nil
+task.spawn(function()
+    while not state.destroyed do
+        if state.showFaceCone then
+            local foundR, foundH = nil, nil
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LocalPlayer and plr.Character and isKillerPlayer(plr, plr.Character) then
+                    local kr = plr.Character:FindFirstChild("HumanoidRootPart")
+                    local kh = plr.Character:FindFirstChildOfClass("Humanoid")
+                    if kr and kh and kh.Health > 0 then
+                        foundR, foundH = kr, kh
+                        break
+                    end
+                end
+            end
+            cachedKRoot, cachedKHum = foundR, foundH
+        end
+        task.wait(0.35)
+    end
+end)
+table.insert(extraConns, RunService.RenderStepped:Connect(function()
+    if state.destroyed then return end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not state.parryCircle or not root or not hum or hum.Health <= 0 then
+        for i = 1, RING_SEGMENTS do ringParts[i].Transparency = 1 end
+    else
+        local radius = tonumber(state.parryDist) or 13
+        local col = state.autoParry and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 0, 0)
+        local hipOffset = (hum.HipHeight > 0 and (hum.HipHeight + (root.Size.Y * 0.5))) or 2.8
+        local centerPos = root.Position - Vector3.new(0, hipOffset - 0.08, 0)
+        local stepAngle = (math.pi * 2) / RING_SEGMENTS
+        local segLen = (2 * radius * math.sin(stepAngle * 0.5)) + 0.06
+        for i = 1, RING_SEGMENTS do
+            local a1 = (i - 1) * stepAngle
+            local a2 = i * stepAngle
+            local p1 = centerPos + Vector3.new(math.cos(a1) * radius, 0, math.sin(a1) * radius)
+            local p2 = centerPos + Vector3.new(math.cos(a2) * radius, 0, math.sin(a2) * radius)
+            local mid = (p1 + p2) * 0.5
+            local seg = ringParts[i]
+            seg.Color = col
+            seg.Transparency = 0.22
+            seg.Size = Vector3.new(0.16, 0.06, segLen)
+            seg.CFrame = CFrame.lookAt(mid, p2)
+        end
+    end
+    if not state.showFaceCone or not cachedKRoot or not cachedKRoot.Parent or not cachedKHum or not cachedKHum.Parent or cachedKHum.Health <= 0 then
+        if isConeVisible then
+            isConeVisible = false
+            for i = 1, TOTAL_CONE_PARTS do coneParts[i].Transparency = 1 end
+        end
+    else
+        local radius = tonumber(state.parryDist) or 13
+        local angleDeg = tonumber(state.parryFaceAngle) or 80
+        local halfRad = math.rad(angleDeg * 0.5)
+        if radius ~= lastConeRadius or angleDeg ~= lastConeAngle then
+            lastConeRadius = radius
+            lastConeAngle = angleDeg
+            local dashLen = math.max(0.25, (radius * ((halfRad * 2) / ARC_SEGMENTS)) * 0.65)
+            coneLeft.Size = Vector3.new(0.14, 0.06, radius)
+            coneRight.Size = Vector3.new(0.14, 0.06, radius)
+            coneCenter.Size = Vector3.new(0.16, 0.07, radius)
+            for i = 1, ARC_SEGMENTS do coneArcs[i].Size = Vector3.new(0.14, 0.06, dashLen) end
+        end
+        local look = cachedKRoot.CFrame.LookVector
+        local flatLook = Vector3.new(look.X, 0, look.Z)
+        flatLook = (flatLook.Magnitude < 0.001) and Vector3.new(0, 0, -1) or flatLook.Unit
+        local hipOffset = (cachedKHum.HipHeight > 0 and (cachedKHum.HipHeight + (cachedKRoot.Size.Y * 0.5))) or 2.8
+        local origin = cachedKRoot.Position - Vector3.new(0, hipOffset - 0.08, 0)
+        local inRangeAndFacing = false
+        if root then
+            local dx = root.Position.X - cachedKRoot.Position.X
+            local dz = root.Position.Z - cachedKRoot.Position.Z
+            if ((dx * dx) + (dz * dz)) <= (radius * radius) then
+                inRangeAndFacing = isKillerFacingPlayer(cachedKRoot, root)
+            end
+        end
+        if inRangeAndFacing ~= lastInRangeState then
+            lastInRangeState = inRangeAndFacing
+            local edgeCol = inRangeAndFacing and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 255, 255)
+            local midCol = inRangeAndFacing and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(0, 255, 255)
+            coneLeft.Color = edgeCol
+            coneRight.Color = edgeCol
+            coneCenter.Color = midCol
+            for i = 1, ARC_SEGMENTS do coneArcs[i].Color = edgeCol end
+        end
+        if not isConeVisible then
+            isConeVisible = true
+            coneLeft.Transparency = 0.2
+            coneRight.Transparency = 0.2
+            coneCenter.Transparency = 0.12
+            for i = 1, ARC_SEGMENTS do coneArcs[i].Transparency = 0.2 end
+        end
+        local cosH, sinH = math.cos(halfRad), math.sin(halfRad)
+        local fx, fz = flatLook.X, flatLook.Z
+        local leftTip = origin + (Vector3.new((fx * cosH) + (fz * sinH), 0, (-fx * sinH) + (fz * cosH)) * radius)
+        local rightTip = origin + (Vector3.new((fx * cosH) - (fz * sinH), 0, (fx * sinH) + (fz * cosH)) * radius)
+        local centerTip = origin + (flatLook * radius)
+        coneCFrames[1] = CFrame.lookAt((origin + leftTip) * 0.5, leftTip)
+        coneCFrames[2] = CFrame.lookAt((origin + rightTip) * 0.5, rightTip)
+        coneCFrames[3] = CFrame.lookAt((origin + centerTip) * 0.5, centerTip)
+        local stepArc = (halfRad * 2) / ARC_SEGMENTS
+        for i = 1, ARC_SEGMENTS do
+            local aMid = -halfRad + ((i - 0.5) * stepArc)
+            local cA, sA = math.cos(aMid), math.sin(aMid)
+            local segDir = Vector3.new((fx * cA) + (fz * sA), 0, (-fx * sA) + (fz * cA))
+            local segPos = origin + (segDir * radius)
+            coneCFrames[3 + i] = CFrame.lookAt(segPos, segPos + Vector3.new(-segDir.Z, 0, segDir.X))
+        end
+        workspace:BulkMoveTo(coneParts, coneCFrames, Enum.BulkMoveMode.FireCFrameChanged)
+    end
+end))
+
+-- Section 2: Mobile Aim Lock Buttons & Twist of Fate V4
+task.spawn(function()
+    local hookedMob = setmetatable({}, { __mode = "k" })
+    while not state.destroyed do
+        pcall(function()
+            local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            if not pg then return end
+            local survBtn = pg:FindFirstChild("Survivor-mob") and pg["Survivor-mob"]:FindFirstChild("Controls") and pg["Survivor-mob"].Controls:FindFirstChild("Gui-mob")
+            if survBtn and not hookedMob[survBtn] then
+                hookedMob[survBtn] = true
+                table.insert(extraConns, survBtn.InputBegan:Connect(function(inp)
+                    if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then _G._NoxenMobAimKiller = true end
+                end))
+                table.insert(extraConns, survBtn.InputEnded:Connect(function() _G._NoxenMobAimKiller = false end))
+            end
+            local atkBtn = pg:FindFirstChild("Slasher-mob") and pg["Slasher-mob"]:FindFirstChild("Controls") and pg["Slasher-mob"].Controls:FindFirstChild("attack")
+            if atkBtn and not hookedMob[atkBtn] then
+                hookedMob[atkBtn] = true
+                table.insert(extraConns, atkBtn.InputBegan:Connect(function(inp)
+                    if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then _G._NoxenMobAimSurv = true end
+                end))
+                table.insert(extraConns, atkBtn.InputEnded:Connect(function() _G._NoxenMobAimSurv = false end))
+            end
+        end)
+        task.wait(1)
+    end
+end)
+
+-- Twist of Fate V4
+local function findToFKillerInfo()
+    local curState = (getgenv and getgenv()._NoxenDistState) or state
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+    local bestChar, bestDist = nil, math.huge
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character and isKillerPlayer(plr, plr.Character) then
+            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hum and hrp and hum.Health > 0 then
+                local d = (hrp.Position - myRoot.Position).Magnitude
+                if d < bestDist then bestDist = d; bestChar = plr.Character end
+            end
+        end
+    end
+    if not bestChar then return nil end
+    local targetHrp = bestChar:FindFirstChild("HumanoidRootPart")
+    local targetTorso = bestChar:FindFirstChild("UpperTorso") or bestChar:FindFirstChild("Torso") or targetHrp
+    if not targetHrp then return nil end
+    local vel = targetHrp.AssemblyLinearVelocity
+    local flatVel = Vector3.new(vel.X, 0, vel.Z)
+    local predStuds = (tonumber(curState.tofPrediction) or 25) / 10
+    local aimPos = targetTorso.Position
+    if flatVel.Magnitude > 1.5 and predStuds > 0 then
+        local look = targetHrp.CFrame.LookVector
+        local flatLook = Vector3.new(look.X, 0, look.Z)
+        local dir = (flatVel.Unit + ((flatLook.Magnitude > 0) and flatLook.Unit or Vector3.zero)).Unit
+        aimPos = targetTorso.Position + (dir * predStuds)
+    end
+    return { aimPos = aimPos }
+end
+task.spawn(function()
+    local mods = ReplicatedStorage:WaitForChild("Modules", 15)
+    local items = mods and mods:WaitForChild("Items", 10)
+    local tofFolder = items and items:WaitForChild("TwistOfFate", 10)
+    if not tofFolder or state.destroyed then return end
+    local ok3, modFx = pcall(require, tofFolder:WaitForChild("TwistoffateEffects", 5))
+    if not (getgenv and getgenv()._NoxenToFHooked) then
+        if getgenv then getgenv()._NoxenToFHooked = true end
+        if ok3 and type(modFx) == "table" and type(modFx.aimDirection) == "function" then
+            local oldAim = modFx.aimDirection
+            modFx.aimDirection = function(char, camCFrame, ...)
+                local st = (getgenv and getgenv()._NoxenDistState) or state
+                if st and not st.destroyed and st.tofSilentAim and typeof(camCFrame) == "CFrame" then
+                    local okI, info = pcall(findToFKillerInfo)
+                    if okI and info and info.aimPos then
+                        return oldAim(char, CFrame.lookAt(camCFrame.Position, info.aimPos), ...)
+                    end
+                end
+                return oldAim(char, camCFrame, ...)
+            end
+        end
+    end
+end)
+
+-- Section 3: No Window Blocked, Invis Dive, Invis Flow & Silent Anim Trigger
+local function unmarkBlockedWindow(inst)
+    if state.destroyed or not state.noWindowBlocked then return end
+    if inst and inst.Parent and CollectionService:HasTag(inst, "Blocked") then
+        pcall(function() CollectionService:RemoveTag(inst, "Blocked") end)
+    end
+end
+local function setNoWindowBlocked(enabled)
+    state.noWindowBlocked = enabled == true
+    if state.noWindowBlocked then
+        for _, obj in ipairs(CollectionService:GetTagged("Blocked")) do
+            unmarkBlockedWindow(obj)
+        end
+    end
+end
+table.insert(extraConns, CollectionService:GetInstanceAddedSignal("Blocked"):Connect(function(inst)
+    if state.noWindowBlocked then task.defer(unmarkBlockedWindow, inst) end
+end))
+
+-- Shared collision restore + Invis Dive + Invis Flow
+local savedCollideStates, savedNoClipChar = {}, nil
+local function restoreCharCollisions(char)
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local prev = savedCollideStates[part]
+            if prev ~= nil then part.CanCollide = prev end
+        end
+    end
+    savedCollideStates = {}
+    savedNoClipChar = nil
+end
+
+local diveNoclipConn, diveFlyConn, diveBV, diveBG, diveSavedC0 = nil, nil, nil, nil, nil
+local function getDiveRootJoint(char)
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if hrp and hrp:FindFirstChild("RootJoint") then return hrp.RootJoint end
+    local lt = char:FindFirstChild("LowerTorso")
+    if lt and lt:FindFirstChild("Root") then return lt.Root end
+    return nil
+end
+local function setInvisDive(enabled)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if diveFlyConn then pcall(function() diveFlyConn:Disconnect() end) diveFlyConn = nil end
+    if diveNoclipConn then pcall(function() diveNoclipConn:Disconnect() end) diveNoclipConn = nil end
+    if diveBV then pcall(function() diveBV:Destroy() end) diveBV = nil end
+    if diveBG then pcall(function() diveBG:Destroy() end) diveBG = nil end
+    if not enabled or not char or not hrp or not hum then
+        local wasOn = state.invisDive
+        state.invisDive = false
+        if wasOn and char and diveSavedC0 then
+            local rj = getDiveRootJoint(char)
+            if rj then rj.C0 = diveSavedC0 end
+            diveSavedC0 = nil
+        end
+        if wasOn and hrp and hum then
+            hrp.CFrame = hrp.CFrame * CFrame.new(0, 3.2, 0)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hum.PlatformStand = false
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+        if not state.invisFlow then restoreCharCollisions(char) end
+        if DIST_API and DIST_API.onInvisDiveStopped then pcall(DIST_API.onInvisDiveStopped) end
+        return
+    end
+    state.invisDive = true
+    if savedNoClipChar ~= char then savedCollideStates = {}; savedNoClipChar = char end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if savedCollideStates[part] == nil then savedCollideStates[part] = part.CanCollide end
+            part.CanCollide = false
+        end
+    end
+    diveNoclipConn = RunService.Stepped:Connect(function()
+        if not state.invisDive or not LocalPlayer.Character then return end
+        for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
+        end
+    end)
+    hrp.CFrame = hrp.CFrame * CFrame.new(0, -2.6, 0)
+    local rj = getDiveRootJoint(char)
+    if rj then
+        if not diveSavedC0 then diveSavedC0 = rj.C0 end
+        rj.C0 = diveSavedC0 * CFrame.Angles(math.rad(-22), 0, 0)
+    end
+    hum.PlatformStand = true
+    diveBV = Instance.new("BodyVelocity")
+    diveBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    diveBV.Velocity = Vector3.zero
+    diveBV.P = 1250
+    diveBV.Parent = hrp
+    diveBG = Instance.new("BodyGyro")
+    diveBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+    diveBG.P = 3000
+    diveBG.D = 500
+    diveBG.CFrame = hrp.CFrame
+    diveBG.Parent = hrp
+    diveFlyConn = RunService.Heartbeat:Connect(function()
+        local c = LocalPlayer.Character
+        local r = c and c:FindFirstChild("HumanoidRootPart")
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if not state.invisDive or not c or not r or not h or h.Health <= 0 then return end
+        local cam = workspace.CurrentCamera
+        if cam and diveBG then
+            local fl = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+            if fl.Magnitude > 0.01 then diveBG.CFrame = CFrame.lookAt(r.Position, r.Position + fl) end
+        end
+        local vert = 0
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vert = vert + 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then vert = vert - 1 end
+        local dir = Vector3.new(h.MoveDirection.X, vert, h.MoveDirection.Z)
+        if dir.Magnitude > 1 then dir = dir.Unit end
+        if diveBV then diveBV.Velocity = dir * 16 end
+    end)
+end
+table.insert(extraConns, LocalPlayer.CharacterAdded:Connect(function()
+    if state.invisDive then setInvisDive(false) end
+end))
+
+-- Invis Flow
+local FLOW_ANIM_ID, FLOW_CLONE_ANIM_ID, FLOW_SINK = "rbxassetid://126526181422628", "rbxassetid://75586690784894", 2.2
+local flowAnimTrack, flowCloneTrack, flowCloneModel, flowNoclipConn, flowLockConn = nil, nil, nil, nil, nil
+local flowSavedHip, flowSavedMove, flowLockedCF, flowToken = nil, nil, nil, 0
+local function unbindFlowCam()
+    pcall(function() RunService:UnbindFromRenderStep("NoxenKnockClonePre") end)
+    pcall(function() RunService:UnbindFromRenderStep("NoxenKnockClonePost") end)
+end
+local function clearFlowClone()
+    if flowCloneTrack then pcall(function() flowCloneTrack:Stop(); flowCloneTrack:Destroy() end) flowCloneTrack = nil end
+    if flowCloneModel then pcall(function() flowCloneModel:Destroy() end) flowCloneModel = nil end
+end
+local function setFlowMoveLock(char, enabled, targetCF)
+    if flowLockConn then pcall(function() flowLockConn:Disconnect() end) flowLockConn = nil end
+    pcall(function() ContextActionService:UnbindAction("NoxenBlockMove") end)
+    if not char or not char.Parent then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if enabled then
+        ContextActionService:BindActionAtPriority("NoxenBlockMove", function() return Enum.ContextActionResult.Sink end, false, 3000,
+            Enum.PlayerActions.CharacterForward, Enum.PlayerActions.CharacterBackward, Enum.PlayerActions.CharacterLeft,
+            Enum.PlayerActions.CharacterRight, Enum.PlayerActions.CharacterJump, Enum.KeyCode.Thumbstick1)
+        if hum and not flowSavedMove then
+            flowSavedMove = { WalkSpeed = hum.WalkSpeed, JumpPower = hum.JumpPower, JumpHeight = hum.JumpHeight, AutoRotate = hum.AutoRotate }
+        end
+        if hum then hum.WalkSpeed = 0; hum.JumpPower = 0; hum.JumpHeight = 0; hum.AutoRotate = false end
+        if root then
+            flowLockedCF = targetCF or root.CFrame
+            root.CFrame = flowLockedCF
+            root.Anchored = true
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+        flowLockConn = RunService.Heartbeat:Connect(function()
+            if not state.invisFlow or not char.Parent then return end
+            if hum and hum.Parent then hum.WalkSpeed = 0; hum.JumpPower = 0; hum.JumpHeight = 0; hum.AutoRotate = false end
+            if root and root.Parent and flowLockedCF then
+                root.Anchored = true; root.CFrame = flowLockedCF; root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero
+            end
+        end)
+    else
+        if root then root.Anchored = false; root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
+        if hum and flowSavedMove then
+            hum.WalkSpeed = flowSavedMove.WalkSpeed; hum.JumpPower = flowSavedMove.JumpPower
+            hum.JumpHeight = flowSavedMove.JumpHeight; hum.AutoRotate = flowSavedMove.AutoRotate
+        end
+        flowSavedMove = nil
+    end
+end
+local function setInvisFlow(enabled)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if flowNoclipConn then pcall(function() flowNoclipConn:Disconnect() end) flowNoclipConn = nil end
+    if not enabled then
+        if not state.invisFlow then return end
+        flowToken = flowToken + 1
+        state.invisFlow = false
+        if flowAnimTrack then pcall(function() flowAnimTrack:Stop(0.15) end) end
+        unbindFlowCam()
+        clearFlowClone()
+        if workspace.CurrentCamera and hum then
+            workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+            workspace.CurrentCamera.CameraSubject = hum
+        end
+        local baseCF = flowLockedCF
+        setFlowMoveLock(char, false)
+        flowLockedCF = nil
+        if hum and flowSavedHip ~= nil then hum.HipHeight = flowSavedHip; flowSavedHip = nil end
+        if root then
+            root.CFrame = (baseCF or root.CFrame) * CFrame.new(0, FLOW_SINK + 0.3, 0)
+            root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+        end
+        if not state.invisDive and char then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and (p.Name == "HumanoidRootPart" or p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
+                    p.CanCollide = true
+                end
+            end
+        end
+        if DIST_API and DIST_API.onInvisFlowStopped then pcall(DIST_API.onInvisFlowStopped) end
+        return
+    end
+    if state.invisFlow or not char or not hum or not root then
+        state.invisFlow = false
+        if DIST_API and DIST_API.onInvisFlowStopped then pcall(DIST_API.onInvisFlowStopped) end
+        return
+    end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if animator and not flowAnimTrack then
+        local a = Instance.new("Animation"); a.AnimationId = FLOW_ANIM_ID
+        flowAnimTrack = animator:LoadAnimation(a); flowAnimTrack.Priority = Enum.AnimationPriority.Action4; flowAnimTrack.Looped = true
+    end
+    if not flowAnimTrack then state.invisFlow = false; return end
+    state.invisFlow = true
+    flowToken = flowToken + 1
+    local myTok = flowToken
+    clearFlowClone()
+    local prevArch = char.Archivable
+    char.Archivable = true
+    local clone = char:Clone()
+    char.Archivable = prevArch
+    if clone then
+        clone.Name = LocalPlayer.Name .. "_NoxenClone"
+        local cRoot = clone:FindFirstChild("HumanoidRootPart") or clone.PrimaryPart or clone:FindFirstChild("Torso") or clone:FindFirstChild("UpperTorso")
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("LuaSourceContainer") or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Sound") or d:IsA("ForceField") or d:IsA("Highlight") then
+                d:Destroy()
+            elseif d:IsA("BasePart") then
+                d.Anchored = (d == cRoot); d.CanCollide = false; d.CanTouch = false; d.CanQuery = false
+                if d ~= cRoot then d.Massless = true end
+                d.Transparency = (d.Name == "HumanoidRootPart" or d.Transparency >= 1) and 1 or math.max(d.Transparency, 0.65)
+            elseif d:IsA("Decal") or d:IsA("Texture") then
+                d.Transparency = math.max(d.Transparency, 0.65)
+            end
+        end
+        local cHum = clone:FindFirstChildOfClass("Humanoid")
+        if cHum then
+            cHum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+            cHum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+            cHum.PlatformStand = true
+        end
+        clone.Parent = workspace
+        flowCloneModel = clone
+        if cHum then
+            for _, ch in ipairs(cHum:GetChildren()) do if ch:IsA("Animator") then ch:Destroy() end end
+            local ca = Instance.new("Animator", cHum)
+            local canim = Instance.new("Animation"); canim.AnimationId = FLOW_CLONE_ANIM_ID
+            flowCloneTrack = ca:LoadAnimation(canim); flowCloneTrack.Priority = Enum.AnimationPriority.Action4; flowCloneTrack.Looped = true
+            flowCloneTrack:Play(0.15)
+        end
+        local clonePart = clone:FindFirstChild("Head") or clone:FindFirstChild("HumanoidRootPart")
+        if clonePart then
+            unbindFlowCam()
+            if workspace.CurrentCamera then workspace.CurrentCamera.CameraType = Enum.CameraType.Custom; workspace.CurrentCamera.CameraSubject = clonePart end
+            RunService:BindToRenderStep("NoxenKnockClonePre", Enum.RenderPriority.Camera.Value - 1, function()
+                if not state.invisFlow or not clonePart or not clonePart.Parent then return end
+                local cam = workspace.CurrentCamera
+                if cam and cam.CameraSubject ~= clonePart then cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = clonePart end
+            end)
+            RunService:BindToRenderStep("NoxenKnockClonePost", Enum.RenderPriority.Camera.Value + 50, function()
+                if not state.invisFlow or not clonePart or not clonePart.Parent then return end
+                local cam = workspace.CurrentCamera
+                if cam and root and root.Parent then
+                    local realHead = char:FindFirstChild("Head")
+                    local realFocus = (realHead and realHead.Parent and realHead.Position) or (root.Position + Vector3.new(0, 1.5, 0))
+                    if (cam.Focus.Position - realFocus).Magnitude < (cam.Focus.Position - clonePart.Position).Magnitude then
+                        local off = clonePart.Position - realFocus
+                        cam.CFrame = cam.CFrame + off; cam.Focus = CFrame.new(cam.Focus.Position + off)
+                    end
+                end
+            end)
+        end
+    end
+    flowSavedHip = hum.HipHeight
+    hum.HipHeight = flowSavedHip - FLOW_SINK
+    root.CFrame = root.CFrame * CFrame.new(0, -FLOW_SINK, 0)
+    flowNoclipConn = RunService.Stepped:Connect(function()
+        if not state.invisFlow or not char.Parent then return end
+        for _, p in ipairs(char:GetDescendants()) do if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end end
+    end)
+    task.spawn(function()
+        task.wait(0.1)
+        if state.invisFlow and flowToken == myTok and flowAnimTrack and char.Parent and root.Parent then
+            flowAnimTrack:Play(0.15)
+            setFlowMoveLock(char, true, root.CFrame)
+        end
+    end)
+end
+table.insert(extraConns, LocalPlayer.CharacterAdded:Connect(function()
+    flowAnimTrack = nil
+    if state.invisFlow then setInvisFlow(false) end
+end))
+
+-- Silent Anim Trigger
+local isSilentAnimRunning = false
+local function triggerSilentAnim()
+    if isSilentAnimRunning or state.destroyed then return end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+    isSilentAnimRunning = true
+    local kName = getKillerName(LocalPlayer, char) or "jeff"
+    local lower = string.lower(tostring(kName))
+    local animId = LUNGE_ANIM_IDS.JEFF
+    if string.find(lower, "slasher") then animId = LUNGE_ANIM_IDS.SLASHER
+    elseif string.find(lower, "abys") then animId = LUNGE_ANIM_IDS.ABYS
+    elseif string.find(lower, "myers") then animId = LUNGE_ANIM_IDS.MYERS
+    elseif string.find(lower, "veil") then animId = LUNGE_ANIM_IDS.VEIL
+    elseif string.find(lower, "butcher") or string.find(lower, "bucther") then animId = LUNGE_ANIM_IDS.BUTCHER
+    elseif string.find(lower, "masked") then animId = LUNGE_ANIM_IDS.MASKED
+    elseif string.find(lower, "cure") then animId = LUNGE_ANIM_IDS.CURE
+    elseif string.find(lower, "hidden") then animId = LUNGE_ANIM_IDS.HIDDEN end
+    local anim = Instance.new("Animation")
+    anim.AnimationId = animId
+    local okLoad, track = pcall(function() return animator:LoadAnimation(anim) end)
+    if okLoad and track then
+        track:Play(0, 0.001, 1)
+        RunService.Heartbeat:Wait()
+        pcall(function() track:Stop(0); track:Destroy() end)
+    end
+    anim:Destroy()
+    task.delay(0.2, function() isSilentAnimRunning = false end)
+end
+
 local function unload()
     state.destroyed = true
+    pcall(setInvisDive, false)
+    pcall(setInvisFlow, false)
+    pcall(setNoWindowBlocked, false)
     pcall(restoreLighting, true)
     pcall(function() if workspace.CurrentCamera and defaultFov then workspace.CurrentCamera.FieldOfView = defaultFov end end)
     pcall(function() connLoop:Disconnect() end)
@@ -892,6 +1874,8 @@ local function unload()
     pcall(function() connLeave:Disconnect() end)
     for _, c in ipairs(extraConns) do pcall(function() c:Disconnect() end) end
     table.clear(extraConns)
+    pcall(function() parryRingFolder:Destroy() end)
+    pcall(function() coneFolder:Destroy() end)
     for plr, _ in pairs(plrHls) do clearPlayerVisuals(plr) end
     for gen, _ in pairs(genHls) do clearGenVisuals(gen) end
     for win, _ in pairs(winHls) do clearWindowVisuals(win) end
@@ -899,12 +1883,20 @@ local function unload()
     for ex, _ in pairs(exitHls) do clearExitVisuals(ex) end
     for hk, _ in pairs(hookHls) do clearHookVisuals(hk) end
     for z, _ in pairs(zombieHls) do clearZombieVisuals(z) end
+    for tr, _ in pairs(trapHls) do clearTrapVisuals(tr) end
     pcall(function() gui:Destroy() end)
 end
 if getgenv then
     getgenv()._NoxenDistUnload = unload
 end
-DIST_API = { state = state, restoreLighting = restoreLighting }
+DIST_API = {
+    state = state,
+    restoreLighting = restoreLighting,
+    setNoWindowBlocked = setNoWindowBlocked,
+    setInvisDive = setInvisDive,
+    setInvisFlow = setInvisFlow,
+    triggerSilentAnim = triggerSilentAnim,
+}
 DIST_UNLOAD = unload
 end
 
@@ -3889,7 +4881,7 @@ function NoxenHub:AddTab(name, iconId)
         kc.CornerRadius = UDim.new(1, 0)
         kc.Parent = knob
 
-        local function SetState(newState)
+        local function SetState(newState, silent)
             state = newState
             SaveVal(saveToggleKey, state)
             TweenService:Create(pill, TweenInfo.new(0.16), { BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70) }):Play()
@@ -3897,7 +4889,7 @@ function NoxenHub:AddTab(name, iconId)
                 Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
                 BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
             }):Play()
-            if onToggle then pcall(onToggle, state) end
+            if not silent and onToggle then pcall(onToggle, state) end
         end
 
         row.MouseButton1Click:Connect(function()
@@ -3938,6 +4930,7 @@ function NoxenHub:AddTab(name, iconId)
                 TweenService:Create(knob, ti, { BackgroundColor3 = IsBrightAccent() and Color3.fromRGB(16, 18, 28) or Theme.Accent }):Play()
             end
         end)
+        return { Set = SetState }
     end
 
     return tabObj
@@ -3972,78 +4965,57 @@ local function SyncSavedSlider(label, field, defaultVal)
 end
 
 DIST_API.state.espEnabled = true
-local PlayerESPTab = NoxenHub:AddTab("Player ESP", Icons.Eye)
-PlayerESPTab:AddSection("Player ESP")
-PlayerESPTab:AddToggleWithColor("Killer Aura", SyncSavedToggle("Killer Aura", "showKiller", false), SyncSavedColor("Killer Aura", "killerColor", DIST_API.state.killerColor), function(v)
+local VisualsTab = NoxenHub:AddTab("Visuals", Icons.Eye)
+VisualsTab:AddSection("Player ESP")
+VisualsTab:AddToggleWithColor("Killer Aura", SyncSavedToggle("Killer Aura", "showKiller", false), SyncSavedColor("Killer Aura", "killerColor", DIST_API.state.killerColor), function(v)
     DIST_API.state.showKiller = v
 end, function(c)
     DIST_API.state.killerColor = c
 end)
-PlayerESPTab:AddToggleWithColor("Survivor Aura", SyncSavedToggle("Survivor Aura", "showSurvivors", false), SyncSavedColor("Survivor Aura", "survivorColor", DIST_API.state.survivorColor), function(v)
+VisualsTab:AddToggleWithColor("Survivor Aura", SyncSavedToggle("Survivor Aura", "showSurvivors", false), SyncSavedColor("Survivor Aura", "survivorColor", DIST_API.state.survivorColor), function(v)
     DIST_API.state.showSurvivors = v
 end, function(c)
     DIST_API.state.survivorColor = c
 end)
-PlayerESPTab:AddCheckbox("Player Names", SyncSavedCheck("Player Names", "showNames", false), function(v)
+VisualsTab:AddCheckbox("Player Names", SyncSavedCheck("Player Names", "showNames", false), function(v)
     DIST_API.state.showNames = v
 end)
 
-local WorldESPTab = NoxenHub:AddTab("World ESP", Icons.Sparkles)
-WorldESPTab:AddSection("World ESP")
-WorldESPTab:AddToggleWithColor("Generator Aura", SyncSavedToggle("Generator Aura", "showGens", false), SyncSavedColor("Generator Aura", "genColor", DIST_API.state.genColor), function(v)
+VisualsTab:AddSection("World ESP")
+VisualsTab:AddToggleWithColor("Generator Aura", SyncSavedToggle("Generator Aura", "showGens", false), SyncSavedColor("Generator Aura", "genColor", DIST_API.state.genColor), function(v)
     DIST_API.state.showGens = v
 end, function(c)
     DIST_API.state.genColor = c
 end)
-WorldESPTab:AddCheckbox("Generator Progress", SyncSavedCheck("Generator Progress", "showGenProg", false), function(v)
+VisualsTab:AddCheckbox("Generator Progress", SyncSavedCheck("Generator Progress", "showGenProg", false), function(v)
     DIST_API.state.showGenProg = v
 end)
-WorldESPTab:AddToggleWithColor("Window Aura", SyncSavedToggle("Window Aura", "showWindows", false), SyncSavedColor("Window Aura", "windowColor", DIST_API.state.windowColor), function(v)
+VisualsTab:AddToggleWithColor("Window Aura", SyncSavedToggle("Window Aura", "showWindows", false), SyncSavedColor("Window Aura", "windowColor", DIST_API.state.windowColor), function(v)
     DIST_API.state.showWindows = v
 end, function(c)
     DIST_API.state.windowColor = c
 end)
-WorldESPTab:AddToggleWithColor("Pallet Aura", SyncSavedToggle("Pallet Aura", "showPallets", false), SyncSavedColor("Pallet Aura", "palletColor", DIST_API.state.palletColor), function(v)
+VisualsTab:AddToggleWithColor("Pallet Aura", SyncSavedToggle("Pallet Aura", "showPallets", false), SyncSavedColor("Pallet Aura", "palletColor", DIST_API.state.palletColor), function(v)
     DIST_API.state.showPallets = v
 end, function(c)
     DIST_API.state.palletColor = c
 end)
-WorldESPTab:AddToggleWithColor("Exit Aura", SyncSavedToggle("Exit Aura", "showExits", false), SyncSavedColor("Exit Aura", "exitColor", DIST_API.state.exitColor), function(v)
+VisualsTab:AddToggleWithColor("Exit Aura", SyncSavedToggle("Exit Aura", "showExits", false), SyncSavedColor("Exit Aura", "exitColor", DIST_API.state.exitColor), function(v)
     DIST_API.state.showExits = v
 end, function(c)
     DIST_API.state.exitColor = c
 end)
-WorldESPTab:AddToggleWithColor("Hook Aura", SyncSavedToggle("Hook Aura", "showHooks", false), SyncSavedColor("Hook Aura", "hookColor", DIST_API.state.hookColor), function(v)
+VisualsTab:AddToggleWithColor("Hook Aura", SyncSavedToggle("Hook Aura", "showHooks", false), SyncSavedColor("Hook Aura", "hookColor", DIST_API.state.hookColor), function(v)
     DIST_API.state.showHooks = v
 end, function(c)
     DIST_API.state.hookColor = c
 end)
-
-local HelpersTab = NoxenHub:AddTab("Helpers", Icons.Sword)
-HelpersTab:AddSection("Player Helpers")
-HelpersTab:AddToggle("Auto Skill Check", SyncSavedToggle("Auto Skill Check", "autoSkillCheck", false), function(v)
-    DIST_API.state.autoSkillCheck = v
-end)
-HelpersTab:AddToggle("Insta Vault", SyncSavedToggle("Insta Vault", "instaVault", false), function(v)
-    DIST_API.state.instaVault = v
-end)
-HelpersTab:AddToggle("Pistol Aimbot", SyncSavedToggle("Pistol Aimbot", "pistolAimbot", false), function(v)
-    DIST_API.state.pistolAimbot = v
-end)
-HelpersTab:AddToggle("Auto Parry", SyncSavedToggle("Auto Parry", "autoParry", false), function(v)
-    DIST_API.state.autoParry = v
-end)
-HelpersTab:AddSlider("Parry Distance", 5, 12, SyncSavedSlider("Parry Distance", "parryDist", DIST_API.state.parryDist), function(v)
-    DIST_API.state.parryDist = v
-end)
-HelpersTab:AddToggle("Anti Knock", SyncSavedToggle("Anti Knock", "antiKnock", false), function(v)
-    DIST_API.state.antiKnock = v
-end)
-HelpersTab:AddToggle("No Pickup Slow (Killer)", SyncSavedToggle("No Pickup Slow (Killer)", "noPickupSlow", false), function(v)
-    DIST_API.state.noPickupSlow = v
+VisualsTab:AddToggleWithColor("Trap Aura", SyncSavedToggle("Trap Aura", "showTraps", false), SyncSavedColor("Trap Aura", "trapColor", DIST_API.state.trapColor), function(v)
+    DIST_API.state.showTraps = v
+end, function(c)
+    DIST_API.state.trapColor = c
 end)
 
-local VisualsTab = NoxenHub:AddTab("Map", Icons.Sparkles)
 VisualsTab:AddSection("Map")
 VisualsTab:AddToggle("Fullbright", SyncSavedToggle("Fullbright", "fullbright", false), function(v)
     DIST_API.state.fullbright = v
@@ -4063,6 +5035,99 @@ VisualsTab:AddSlider("Camera FOV", 70, 120, initFov, function(v)
     if workspace.CurrentCamera then
         workspace.CurrentCamera.FieldOfView = v
     end
+end)
+
+local HelpersTab = NoxenHub:AddTab("Helpers", Icons.User)
+HelpersTab:AddSection("Player Helpers")
+HelpersTab:AddToggle("Auto Skill Check", SyncSavedToggle("Auto Skill Check", "autoSkillCheck", false), function(v)
+    DIST_API.state.autoSkillCheck = v
+end)
+HelpersTab:AddToggle("Auto Trap Skill Check", SyncSavedToggle("Auto Trap Skill Check", "autoTrapSkillCheck", false), function(v)
+    DIST_API.state.autoTrapSkillCheck = v
+end)
+HelpersTab:AddToggle("Insta Vault", SyncSavedToggle("Insta Vault", "instaVault", false), function(v)
+    DIST_API.state.instaVault = v
+end)
+HelpersTab:AddToggle("Anti Knock", SyncSavedToggle("Anti Knock", "antiKnock", false), function(v)
+    DIST_API.state.antiKnock = v
+end)
+HelpersTab:AddToggleWithKeybind("Auto Moonwalk", SyncSavedToggle("Auto Moonwalk", "autoMoonwalk", false), Enum.KeyCode.M, function(v)
+    DIST_API.state.autoMoonwalk = v
+    if not v then
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.AutoRotate = true end
+    end
+end)
+HelpersTab:AddToggle("No Pickup Slow (Killer)", SyncSavedToggle("No Pickup Slow (Killer)", "noPickupSlow", false), function(v)
+    DIST_API.state.noPickupSlow = v
+end)
+
+HelpersTab:AddSection("Movement & Survival")
+HelpersTab:AddToggle("No Window Blocked", SyncSavedToggle("No Window Blocked", "noWindowBlocked", false), function(v)
+    if DIST_API.setNoWindowBlocked then DIST_API.setNoWindowBlocked(v) else DIST_API.state.noWindowBlocked = v end
+end)
+if DIST_API.state.noWindowBlocked and DIST_API.setNoWindowBlocked then DIST_API.setNoWindowBlocked(true) end
+HelpersTab:AddToggle("Fast Gesture", SyncSavedToggle("Fast Gesture", "fastGesture", false), function(v)
+    DIST_API.state.fastGesture = v
+end)
+local tgInvisDive = HelpersTab:AddToggleWithKeybind("Invis Dive", false, Enum.KeyCode.B, function(v)
+    if DIST_API.setInvisDive then DIST_API.setInvisDive(v) end
+end)
+if tgInvisDive and tgInvisDive.Set then
+    tgInvisDive.Set(false, true)
+    DIST_API.onInvisDiveStopped = function() tgInvisDive.Set(false, true) end
+end
+local tgInvisFlow = HelpersTab:AddToggleWithKeybind("Invis Flow", false, Enum.KeyCode.T, function(v)
+    if DIST_API.setInvisFlow then DIST_API.setInvisFlow(v) end
+end)
+if tgInvisFlow and tgInvisFlow.Set then
+    tgInvisFlow.Set(false, true)
+    DIST_API.onInvisFlowStopped = function() tgInvisFlow.Set(false, true) end
+end
+HelpersTab:AddButton("Silent Anim Trigger", function()
+    if DIST_API.triggerSilentAnim then DIST_API.triggerSilentAnim() end
+end)
+
+local CombatTab = NoxenHub:AddTab("Combat", Icons.Sword)
+CombatTab:AddSection("Aim Lock")
+CombatTab:AddToggle("Aim Head (Killer)", SyncSavedToggle("Aim Head (Killer)", "aimHead", false), function(v)
+    DIST_API.state.aimHead = v
+end)
+CombatTab:AddToggle("Aim Killer", SyncSavedToggle("Aim Killer", "aimKiller", false), function(v)
+    DIST_API.state.aimKiller = v
+end)
+CombatTab:AddToggle("Aim Survivor", SyncSavedToggle("Aim Survivor", "aimSurvivor", false), function(v)
+    DIST_API.state.aimSurvivor = v
+end)
+CombatTab:AddToggle("Pistol Aimbot", SyncSavedToggle("Pistol Aimbot", "pistolAimbot", false), function(v)
+    DIST_API.state.pistolAimbot = v
+end)
+CombatTab:AddSection("Twist of Fate V4")
+CombatTab:AddToggle("ToF Silent Aim", SyncSavedToggle("ToF Silent Aim", "tofSilentAim", false), function(v)
+    DIST_API.state.tofSilentAim = v
+end)
+CombatTab:AddSlider("ToF Prediction", 0, 50, SyncSavedSlider("ToF Prediction", "tofPrediction", DIST_API.state.tofPrediction), function(v)
+    DIST_API.state.tofPrediction = v
+end)
+CombatTab:AddSection("Auto Parry")
+CombatTab:AddToggle("Auto Parry", SyncSavedToggle("Auto Parry", "autoParry", false), function(v)
+    DIST_API.state.autoParry = v
+end)
+CombatTab:AddSlider("Parry Distance", 5, 20, SyncSavedSlider("Parry Distance", "parryDist", DIST_API.state.parryDist), function(v)
+    DIST_API.state.parryDist = v
+end)
+CombatTab:AddToggle("Parry Circle", SyncSavedToggle("Parry Circle", "parryCircle", false), function(v)
+    DIST_API.state.parryCircle = v
+end)
+CombatTab:AddToggle("Parry Face Check", SyncSavedToggle("Parry Face Check", "parryFaceCheck", false), function(v)
+    DIST_API.state.parryFaceCheck = v
+end)
+CombatTab:AddSlider("Parry Face Angle", 30, 180, SyncSavedSlider("Parry Face Angle", "parryFaceAngle", DIST_API.state.parryFaceAngle), function(v)
+    DIST_API.state.parryFaceAngle = v
+end)
+CombatTab:AddToggle("Show Face Cone", SyncSavedToggle("Show Face Cone", "showFaceCone", false), function(v)
+    DIST_API.state.showFaceCone = v
 end)
 
 local SettingsTab = NoxenHub:AddTab("Settings", Icons.Settings)
@@ -4244,11 +5309,30 @@ local HubI18nEnToPt = {
     ["Pallet Aura"] = "Aura dos Pallets",
     ["Exit Aura"] = "Aura das Saídas",
     ["Hook Aura"] = "Aura dos Ganchos",
+    ["Trap Aura"] = "Aura das Armadilhas",
     ["Auto Skill Check"] = "Auto Skill Check",
+    ["Auto Trap Skill Check"] = "Auto Skill Check da Trap",
     ["Insta Vault"] = "Pulo Instantâneo",
     ["Pistol Aimbot"] = "Aimbot de Pistola",
     ["Auto Parry"] = "Auto Parry",
     ["Parry Distance"] = "Distância do Parry",
+    ["Parry Circle"] = "Círculo do Parry",
+    ["Parry Face Check"] = "Checar Direção do Killer",
+    ["Parry Face Angle"] = "Ângulo do Parry",
+    ["Show Face Cone"] = "Mostrar Cone do Killer",
+    ["MOVEMENT & SURVIVAL"] = "MOVIMENTO & SOBREVIVÊNCIA",
+    ["No Window Blocked"] = "Passar Janela Bloqueada",
+    ["Fast Gesture"] = "Giro Rápido",
+    ["Invis Dive"] = "Invisível no Chão (Fly)",
+    ["Invis Flow"] = "Invisível com Clone",
+    ["Silent Anim Trigger"] = "Disparar Animação Silenciosa",
+    ["AIM LOCK"] = "MIRA TRAVADA",
+    ["Aim Head (Killer)"] = "Mirar Cabeça (Killer)",
+    ["Aim Killer"] = "Mirar no Killer",
+    ["Aim Survivor"] = "Mirar em Sobrevivente",
+    ["TWIST OF FATE V4"] = "TWIST OF FATE V4",
+    ["ToF Silent Aim"] = "ToF Mira Silenciosa",
+    ["ToF Prediction"] = "ToF Predição",
     ["Anti Knock"] = "Anti Derrubada",
     ["No Pickup Slow (Killer)"] = "Sem Lentidão ao Carregar (Killer)",
     ["Fullbright"] = "Brilho Total",
