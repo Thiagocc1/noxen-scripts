@@ -508,13 +508,23 @@ local function hasInvisAncestor(inst, stopAt)
     end
     return false
 end
+local mapScanning = false
 local function refreshMapCache()
+    if mapScanning or state.destroyed then return end
+    mapScanning = true
     local gens, wins, pals, exits, hooks, zombies, traps = {}, {}, {}, {}, {}, {}, {}
     local seen = {}
+    local scanned = 0
     local roots = { workspace:FindFirstChild("Map"), workspace:FindFirstChild("Interractables") }
     for _, r in ipairs(roots) do
         if r then
             for _, d in ipairs(r:GetDescendants()) do
+                if state.destroyed then mapScanning = false return end
+                scanned += 1
+                if scanned % 250 == 0 then
+                    task.wait()
+                    if state.destroyed then mapScanning = false return end
+                end
                 if d:IsA("Model") or d:IsA("BasePart") or d:IsA("Folder") then
                     local ln = d.Name:lower()
                     if ln:find("gen") then
@@ -610,6 +620,7 @@ local function refreshMapCache()
     mapCache.hooks = hooks
     mapCache.zombies = zombies
     mapCache.traps = traps
+    mapScanning = false
 end
 local lastTick = 0
 local connLoop = RunService.Heartbeat:Connect(function()
@@ -617,9 +628,9 @@ local connLoop = RunService.Heartbeat:Connect(function()
     local now = os.clock()
     if now - lastTick < 0.35 then return end
     lastTick = now
-    if now - lastMapScan >= 10.0 then
+    if now - lastMapScan >= 10.0 and not mapScanning then
         lastMapScan = now
-        refreshMapCache()
+        task.spawn(refreshMapCache)
     end
     if not state.espEnabled then
         for plr, _ in pairs(plrHls) do clearPlayerVisuals(plr) end
@@ -1345,14 +1356,19 @@ task.spawn(function()
         task.wait(0.35)
     end
 end)
+local isRingVisible = false
 table.insert(extraConns, RunService.RenderStepped:Connect(function()
     if state.destroyed then return end
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not state.parryCircle or not root or not hum or hum.Health <= 0 then
-        for i = 1, RING_SEGMENTS do ringParts[i].Transparency = 1 end
+        if isRingVisible then
+            isRingVisible = false
+            for i = 1, RING_SEGMENTS do ringParts[i].Transparency = 1 end
+        end
     else
+        isRingVisible = true
         local radius = tonumber(state.parryDist) or 13
         local col = state.autoParry and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 0, 0)
         local hipOffset = (hum.HipHeight > 0 and (hum.HipHeight + (root.Size.Y * 0.5))) or 2.8
@@ -5589,8 +5605,13 @@ do
                 end)
             end
             task.spawn(function()
+                local cnt = 0
                 for _, obj in ipairs(workspace:GetDescendants()) do
                     ApplyPerfToObj(obj)
+                    cnt += 1
+                    if cnt % 200 == 0 then
+                        task.wait()
+                    end
                 end
             end)
             if not perfConn then
