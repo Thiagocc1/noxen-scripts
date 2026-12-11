@@ -121,33 +121,40 @@ local function restoreLighting(forceAll)
     end
 end
 local activeParryClient = nil
-task.spawn(function()
-    local ok, pc = pcall(function()
-        return require(game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("Items"):WaitForChild("ParryingDagger"):WaitForChild("ParryClient"))
-    end)
-    if ok and pc and type(pc.new) == "function" then
-        local origNew = pc.new
-        pc.new = function(...)
-            local inst = origNew(...)
-            activeParryClient = inst
-            return inst
-        end
-    end
-end)
-task.spawn(function()
-    local ok, sv = pcall(function()
-        return require(game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("Survivors"):WaitForChild("SurvivorVault"))
-    end)
-    if ok and sv and type(sv.evaluate) == "function" then
-        local origEvaluate = sv.evaluate
-        sv.evaluate = function(a1, a2)
-            if not state.destroyed and state.instaVault then
-                return true, "ready", 4
+if not (getgenv and getgenv()._NoxenParryHooked) then
+    if getgenv then getgenv()._NoxenParryHooked = true end
+    task.spawn(function()
+        local ok, pc = pcall(function()
+            return require(game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("Items"):WaitForChild("ParryingDagger"):WaitForChild("ParryClient"))
+        end)
+        if ok and pc and type(pc.new) == "function" then
+            local origNew = pc.new
+            pc.new = function(...)
+                local inst = origNew(...)
+                activeParryClient = inst
+                return inst
             end
-            return origEvaluate(a1, a2)
         end
-    end
-end)
+    end)
+end
+if not (getgenv and getgenv()._NoxenVaultHooked) then
+    if getgenv then getgenv()._NoxenVaultHooked = true end
+    task.spawn(function()
+        local ok, sv = pcall(function()
+            return require(game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("Survivors"):WaitForChild("SurvivorVault"))
+        end)
+        if ok and sv and type(sv.evaluate) == "function" then
+            local origEvaluate = sv.evaluate
+            sv.evaluate = function(a1, a2)
+                local st = (getgenv and getgenv()._NoxenDistState) or state
+                if st and not st.destroyed and st.instaVault then
+                    return true, "ready", 4
+                end
+                return origEvaluate(a1, a2)
+            end
+        end
+    end)
+end
 task.spawn(function()
     local Lighting = game:GetService("Lighting")
     while not state.destroyed do
@@ -190,6 +197,28 @@ task.spawn(function()
         end
     end
 end)
+local function restoreHumanoidState(char)
+    if not char or not char.Parent then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if root then
+        pcall(function()
+            root.Anchored = false
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+    if hum then
+        pcall(function()
+            hum.AutoRotate = true
+            hum.PlatformStand = false
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end)
+        if hum.WalkSpeed <= 0 then hum.WalkSpeed = 16 end
+        if hum.JumpPower and hum.JumpPower <= 0 then hum.JumpPower = 50 end
+    end
+end
+local moonwalkLocked = false
 table.insert(extraConns, RunService.RenderStepped:Connect(function()
     if state.destroyed then return end
     local char = LocalPlayer.Character
@@ -207,9 +236,14 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
                 local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
                 if md.Magnitude > 0.05 then
                     hum.AutoRotate = false
+                    moonwalkLocked = true
                     lhrp.CFrame = CFrame.lookAt(lhrp.Position, lhrp.Position - md.Unit)
                 end
             end
+        elseif moonwalkLocked then
+            moonwalkLocked = false
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.AutoRotate = true end
         end
         if state.noPickupSlow and isKillerPlayer(LocalPlayer, char) then
             local lhrp = char:FindFirstChild("HumanoidRootPart")
@@ -312,10 +346,10 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
             end
         end
     end
-    if workspace.CurrentCamera and state.fovValue and state.fovValue ~= defaultFov then
-        if state.fovChanged and workspace.CurrentCamera then
-        workspace.CurrentCamera.FieldOfView = state.fovValue
-    end
+    if state.fovChanged and workspace.CurrentCamera and state.fovValue then
+        if workspace.CurrentCamera.FieldOfView ~= state.fovValue then
+            workspace.CurrentCamera.FieldOfView = state.fovValue
+        end
     end
 end))
 local function isKillerFacingPlayer(killerRoot, myRoot)
@@ -1127,8 +1161,6 @@ local connSkill = RunService.RenderStepped:Connect(function()
         fireSkillCheckInput(actionBtn)
     end
 end)
-
--- Section 1: Animation-Driven Auto Parry, Parry Circle, Face Cone
 local KILLER_ATTACK_ANIMS = {
     SLASHER = { ["129626174716003"] = true, ["113691709436161"] = true },
     ABYS = { ["125430111937587"] = true, ["101636125032002"] = true },
@@ -1192,7 +1224,6 @@ local function isKillerAttackTrack(track, kName)
     end
     return false
 end
-
 local lastParryAttempt = 0
 local function triggerParryWithThrottle()
     if not state.autoParry or not LocalPlayer.Character then return end
@@ -1209,8 +1240,6 @@ local function triggerParryWithThrottle()
     lastParryAttempt = now
     task.spawn(executeParryAction)
 end
-
--- Watch killer animations for Auto Parry
 local trackedKillerAnimators = setmetatable({}, { __mode = "k" })
 local function evaluateKillerTrack(track, char, plr)
     if state.destroyed or not LocalPlayer.Character or not track or not track.Animation then return end
@@ -1278,8 +1307,6 @@ do
         end
     end))
 end
-
--- Parry Circle & Killer Face Cone visuals
 local parryRingFolder = Instance.new("Folder")
 parryRingFolder.Name = "NoxenParryCircle"
 parryRingFolder.Parent = workspace
@@ -1300,7 +1327,6 @@ for i = 1, RING_SEGMENTS do
     seg.Parent = parryRingFolder
     ringParts[i] = seg
 end
-
 local coneFolder = Instance.new("Folder")
 coneFolder.Name = "NoxenKillerFaceCone"
 coneFolder.Parent = workspace
@@ -1454,8 +1480,6 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
         workspace:BulkMoveTo(coneParts, coneCFrames, Enum.BulkMoveMode.FireCFrameChanged)
     end
 end))
-
--- Section 2: Mobile Aim Lock Buttons & Twist of Fate V4
 task.spawn(function()
     local hookedMob = setmetatable({}, { __mode = "k" })
     while not state.destroyed do
@@ -1482,8 +1506,6 @@ task.spawn(function()
         task.wait(1)
     end
 end)
-
--- Twist of Fate V4
 local function findToFKillerInfo()
     local curState = (getgenv and getgenv()._NoxenDistState) or state
     local myChar = LocalPlayer.Character
@@ -1539,8 +1561,6 @@ task.spawn(function()
         end
     end
 end)
-
--- Section 3: No Window Blocked, Invis Dive, Invis Flow & Silent Anim Trigger
 local function unmarkBlockedWindow(inst)
     if state.destroyed or not state.noWindowBlocked then return end
     if inst and inst.Parent and CollectionService:HasTag(inst, "Blocked") then
@@ -1558,8 +1578,6 @@ end
 table.insert(extraConns, CollectionService:GetInstanceAddedSignal("Blocked"):Connect(function(inst)
     if state.noWindowBlocked then task.defer(unmarkBlockedWindow, inst) end
 end))
-
--- Shared collision restore + Invis Dive + Invis Flow
 local savedCollideStates, savedNoClipChar = {}, nil
 local function restoreCharCollisions(char)
     if not char then return end
@@ -1572,7 +1590,6 @@ local function restoreCharCollisions(char)
     savedCollideStates = {}
     savedNoClipChar = nil
 end
-
 local diveNoclipConn, diveFlyConn, diveBV, diveBG, diveSavedC0 = nil, nil, nil, nil, nil
 local function getDiveRootJoint(char)
     local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -1601,7 +1618,8 @@ local function setInvisDive(enabled)
             hrp.CFrame = hrp.CFrame * CFrame.new(0, 3.2, 0)
             hrp.AssemblyLinearVelocity = Vector3.zero
             hum.PlatformStand = false
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            hum.AutoRotate = true
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
         end
         if not state.invisFlow then restoreCharCollisions(char) end
         if DIST_API and DIST_API.onInvisDiveStopped then pcall(DIST_API.onInvisDiveStopped) end
@@ -1660,8 +1678,6 @@ end
 table.insert(extraConns, LocalPlayer.CharacterAdded:Connect(function()
     if state.invisDive then setInvisDive(false) end
 end))
-
--- Invis Flow
 local FLOW_ANIM_ID, FLOW_CLONE_ANIM_ID, FLOW_SINK = "rbxassetid://126526181422628", "rbxassetid://75586690784894", 2.2
 local flowAnimTrack, flowCloneTrack, flowCloneModel, flowNoclipConn, flowLockConn = nil, nil, nil, nil, nil
 local flowSavedHip, flowSavedMove, flowLockedCF, flowToken = nil, nil, nil, 0
@@ -1830,19 +1846,19 @@ local function setInvisFlow(enabled)
         end
     end)
 end
-table.insert(extraConns, LocalPlayer.CharacterAdded:Connect(function()
+table.insert(extraConns, LocalPlayer.CharacterAdded:Connect(function(c)
     flowAnimTrack = nil
     if state.invisFlow then setInvisFlow(false) end
+    pcall(restoreHumanoidState, c)
 end))
-
--- Silent Anim Trigger
 local isSilentAnimRunning = false
 local function triggerSilentAnim()
     if isSilentAnimRunning or state.destroyed then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
-    local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then return end
     isSilentAnimRunning = true
     local kName = getKillerName(LocalPlayer, char) or "jeff"
     local lower = string.lower(tostring(kName))
@@ -1863,16 +1879,17 @@ local function triggerSilentAnim()
         RunService.Heartbeat:Wait()
         pcall(function() track:Stop(0); track:Destroy() end)
     end
-    anim:Destroy()
-    task.delay(0.2, function() isSilentAnimRunning = false end)
+    pcall(function() anim:Destroy() end)
+    task.delay(0.25, function() isSilentAnimRunning = false end)
 end
-
 local function unload()
     state.destroyed = true
     pcall(setInvisDive, false)
     pcall(setInvisFlow, false)
     pcall(setNoWindowBlocked, false)
     pcall(restoreLighting, true)
+    pcall(restoreHumanoidState, LocalPlayer.Character)
+    pcall(function() ContextActionService:UnbindAction("NoxenBlockMove") end)
     pcall(function() if workspace.CurrentCamera and defaultFov then workspace.CurrentCamera.FieldOfView = defaultFov end end)
     pcall(function() connLoop:Disconnect() end)
     pcall(function() connSkill:Disconnect() end)
@@ -1904,20 +1921,15 @@ DIST_API = {
 }
 DIST_UNLOAD = unload
 end
-
-
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local MarketplaceService = game:GetService("MarketplaceService")
-
 local LocalPlayer = Players.LocalPlayer
 local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
-
 local OLD = GuiParent:FindFirstChild("NoxenHubUI")
 if OLD then OLD:Destroy() end
-
 local Theme = {
     Bg = Color3.fromRGB(10, 11, 16),
     Sidebar = Color3.fromRGB(13, 15, 22),
@@ -1931,7 +1943,6 @@ local Theme = {
     Accent = Color3.fromRGB(255, 255, 255),
     Emerald = Color3.fromRGB(255, 255, 255)
 }
-
 local Icons = {
     Home = "rbxassetid://10723407389",
     Sword = "rbxassetid://10734975486",
@@ -1943,13 +1954,11 @@ local Icons = {
     ChevronDown = "rbxassetid://10709790948",
     Sparkles = "rbxassetid://10734964441"
 }
-
 local Connections = {}
 local function Track(conn)
     table.insert(Connections, conn)
     return conn
 end
-
 local HttpService = game:GetService("HttpService")
 local StatsService = game:GetService("Stats")
 local SAVE_FILE = "noxen_district_v2.json"
@@ -1965,7 +1974,6 @@ pcall(function()
         end
     end
 end)
-
 local function SaveConfig()
     pcall(function()
         local wf = writefile or (syn and syn.writefile)
@@ -1974,17 +1982,14 @@ local function SaveConfig()
         end
     end)
 end
-
 local function SaveVal(key, val)
     SavedState[key] = val
     SaveConfig()
 end
-
 local function LoadVal(key, fallback)
     if SavedState[key] ~= nil then return SavedState[key] end
     return fallback
 end
-
 local RealNoxenLogo = nil
 pcall(function()
     local wf = writefile or (syn and syn.writefile)
@@ -1998,7 +2003,6 @@ pcall(function()
         end
     end
 end)
-
 local function MakeDraggable(handle, target)
     local dragging, dragStart, startPos
     handle.InputBegan:Connect(function(inp)
@@ -2020,14 +2024,12 @@ local function MakeDraggable(handle, target)
         end
     end))
 end
-
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "NoxenHubUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.AutoLocalize = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = GuiParent
-
 local SoundService = game:GetService("SoundService")
 local function PlayBubbleClick()
     pcall(function()
@@ -2045,7 +2047,6 @@ local function PlayBubbleClick()
         end)
     end)
 end
-
 local function HookBubbleSound(obj)
     if obj:IsA("GuiButton") and not obj:GetAttribute("NoxenBubbleHooked") then
         obj:SetAttribute("NoxenBubbleHooked", true)
@@ -2053,7 +2054,6 @@ local function HookBubbleSound(obj)
     end
 end
 Track(ScreenGui.DescendantAdded:Connect(HookBubbleSound))
-
 local Main = Instance.new("CanvasGroup")
 Main.Name = "Main"
 Main.Size = UDim2.new(0, 620, 0, 400)
@@ -2065,11 +2065,9 @@ Main.GroupTransparency = 1
 Main.BorderSizePixel = 0
 Main.Active = true
 Main.Parent = ScreenGui
-
 local MainScale = Instance.new("UIScale")
 MainScale.Scale = 0.92
 MainScale.Parent = Main
-
 local function GetResponsiveScale()
     local cam = workspace.CurrentCamera
     local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
@@ -2077,16 +2075,13 @@ local function GetResponsiveScale()
     local sy = (vp.Y - 24) / math.max(1, Main.Size.Y.Offset)
     return math.clamp(math.min(1, sx, sy), 0.52, 1)
 end
-
 local isAnimating = false
-
 local function ApplyResponsiveScale()
     local sc = GetResponsiveScale()
     if Main.Visible and not isAnimating then
         MainScale.Scale = sc
     end
 end
-
 local function BindViewportResponsive()
     local cam = workspace.CurrentCamera
     if cam then
@@ -2095,24 +2090,20 @@ local function BindViewportResponsive()
 end
 BindViewportResponsive()
 Track(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(BindViewportResponsive))
-
 local MainCorner = Instance.new("UICorner")
 MainCorner.CornerRadius = UDim.new(0, 18)
 MainCorner.Parent = Main
-
 local MainStroke = Instance.new("UIStroke")
 MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 MainStroke.Color = Color3.fromRGB(72, 76, 98)
 MainStroke.Thickness = 1.2
 MainStroke.Transparency = 0.15
 MainStroke.Parent = Main
-
 local ParticleLayer = Instance.new("Frame")
 ParticleLayer.Size = UDim2.new(1, 0, 1, 0)
 ParticleLayer.BackgroundTransparency = 1
 ParticleLayer.ZIndex = 1
 ParticleLayer.Parent = Main
-
 local particles = {}
 for i = 1, 16 do
     local dot = Instance.new("Frame")
@@ -2129,7 +2120,6 @@ for i = 1, 16 do
     dc.Parent = dot
     table.insert(particles, { obj = dot, speed = math.random(5, 14) / 10000 })
 end
-
 Track(RunService.RenderStepped:Connect(function()
     if not Main.Visible then return end
     for _, p in ipairs(particles) do
@@ -2142,7 +2132,6 @@ Track(RunService.RenderStepped:Connect(function()
         end
     end
 end))
-
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
 TopBar.Size = UDim2.new(1, 0, 0, 56)
@@ -2159,9 +2148,7 @@ TopGrad.Color = ColorSequence.new({
 })
 TopGrad.Rotation = 90
 TopGrad.Parent = TopBar
-
 MakeDraggable(TopBar, Main)
-
 local TopLine = Instance.new("Frame")
 TopLine.Size = UDim2.new(1, 0, 0, 1)
 TopLine.Position = UDim2.new(0, 0, 1, -1)
@@ -2170,7 +2157,6 @@ TopLine.BackgroundTransparency = 0.45
 TopLine.BorderSizePixel = 0
 TopLine.ZIndex = 5
 TopLine.Parent = TopBar
-
 if RealNoxenLogo then
     local LogoImg = Instance.new("ImageLabel")
     LogoImg.Size = UDim2.new(0, 32, 0, 32)
@@ -2193,7 +2179,6 @@ else
     LogoN.ZIndex = 6
     LogoN.Parent = TopBar
 end
-
 local TitleLbl = Instance.new("TextLabel")
 TitleLbl.Size = UDim2.new(0, 340, 0, 19)
 TitleLbl.Position = UDim2.new(0, 58, 0, 9)
@@ -2205,7 +2190,6 @@ TitleLbl.TextColor3 = Theme.Accent
 TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
 TitleLbl.ZIndex = 5
 TitleLbl.Parent = TopBar
-
 local TitleShimmer = Instance.new("UIGradient")
 TitleShimmer.Color = ColorSequence.new({
     ColorSequenceKeypoint.new(0, Color3.fromRGB(145, 150, 168)),
@@ -2215,7 +2199,6 @@ TitleShimmer.Color = ColorSequence.new({
 })
 TitleShimmer.Offset = Vector2.new(-1, 0)
 TitleShimmer.Parent = TitleLbl
-
 task.spawn(function()
     while TitleLbl and TitleLbl.Parent do
         TitleShimmer.Offset = Vector2.new(-1, 0)
@@ -2225,7 +2208,6 @@ task.spawn(function()
         task.wait(0.8)
     end
 end)
-
 local GameNameLbl = Instance.new("TextLabel")
 GameNameLbl.Size = UDim2.new(0, 340, 0, 15)
 GameNameLbl.Position = UDim2.new(0, 58, 0, 29)
@@ -2238,7 +2220,6 @@ GameNameLbl.TextXAlignment = Enum.TextXAlignment.Left
 GameNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 GameNameLbl.ZIndex = 5
 GameNameLbl.Parent = TopBar
-
 task.spawn(function()
     local gameName = nil
     pcall(function()
@@ -2260,7 +2241,6 @@ task.spawn(function()
     end
     GameNameLbl.Text = gameName or "Roblox"
 end)
-
 local function StyleCard(card, stroke)
     card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     card.BackgroundTransparency = 0.08
@@ -2284,7 +2264,6 @@ local function StyleCard(card, stroke)
         sg.Parent = stroke
     end
 end
-
 local function MakeTopIconBtn(xOffset, iconId, isDanger)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0, 30, 0, 30)
@@ -2327,10 +2306,8 @@ local function MakeTopIconBtn(xOffset, iconId, isDanger)
     end)
     return b
 end
-
 local CloseBtn = MakeTopIconBtn(-44, Icons.Close, true)
 local MinBtn = MakeTopIconBtn(-80, Icons.Minus, false)
-
 local SearchBox = Instance.new("Frame")
 SearchBox.Name = "SearchBox"
 SearchBox.Size = UDim2.new(0, 176, 0, 30)
@@ -2347,7 +2324,6 @@ SearchS.Thickness = 1
 SearchS.Transparency = 0.25
 SearchS.Parent = SearchBox
 StyleCard(SearchBox, SearchS)
-
 local SearchIcon = Instance.new("ImageLabel")
 SearchIcon.Size = UDim2.new(0, 13, 0, 13)
 SearchIcon.Position = UDim2.new(0, 10, 0.5, -6)
@@ -2356,7 +2332,6 @@ SearchIcon.Image = "rbxassetid://10734943674"
 SearchIcon.ImageColor3 = Theme.SubText
 SearchIcon.ZIndex = 6
 SearchIcon.Parent = SearchBox
-
 local SearchInput = Instance.new("TextBox")
 SearchInput.Size = UDim2.new(1, -34, 1, 0)
 SearchInput.Position = UDim2.new(0, 28, 0, 0)
@@ -2371,7 +2346,6 @@ SearchInput.TextXAlignment = Enum.TextXAlignment.Left
 SearchInput.ClearTextOnFocus = false
 SearchInput.ZIndex = 6
 SearchInput.Parent = SearchBox
-
 SearchInput.Focused:Connect(function()
     TweenService:Create(SearchS, TweenInfo.new(0.16), { Color = Theme.Accent, Transparency = 0.45 }):Play()
     TweenService:Create(SearchIcon, TweenInfo.new(0.16), { ImageColor3 = Theme.Text }):Play()
@@ -2380,13 +2354,11 @@ SearchInput.FocusLost:Connect(function()
     TweenService:Create(SearchS, TweenInfo.new(0.16), { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.84 }):Play()
     TweenService:Create(SearchIcon, TweenInfo.new(0.16), { ImageColor3 = Theme.SubText }):Play()
 end)
-
 local AccentButtons = {}
 local AccentFills = {}
 local AccentTexts = {}
 local AccentImages = {}
 local ThemeRefreshers = {}
-
 local Sidebar = Instance.new("Frame")
 Sidebar.Name = "Sidebar"
 Sidebar.Size = UDim2.new(0, 168, 1, -56)
@@ -2403,7 +2375,6 @@ SideGrad.Color = ColorSequence.new({
 })
 SideGrad.Rotation = 90
 SideGrad.Parent = Sidebar
-
 local SideLine = Instance.new("Frame")
 SideLine.Size = UDim2.new(0, 1, 1, 0)
 SideLine.Position = UDim2.new(1, -1, 0, 0)
@@ -2412,7 +2383,6 @@ SideLine.BackgroundTransparency = 0.45
 SideLine.BorderSizePixel = 0
 SideLine.ZIndex = 4
 SideLine.Parent = Sidebar
-
 local TabList = Instance.new("ScrollingFrame")
 TabList.Size = UDim2.new(1, -16, 1, -74)
 TabList.Position = UDim2.new(0, 8, 0, 10)
@@ -2423,19 +2393,16 @@ TabList.CanvasSize = UDim2.new(0, 0, 0, 0)
 TabList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 TabList.ZIndex = 4
 TabList.Parent = Sidebar
-
 local TabLayout = Instance.new("UIListLayout")
 TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 TabLayout.Padding = UDim.new(0, 5)
 TabLayout.Parent = TabList
-
 local ProfileBox = Instance.new("Frame")
 ProfileBox.Size = UDim2.new(1, 0, 0, 56)
 ProfileBox.Position = UDim2.new(0, 0, 1, -56)
 ProfileBox.BackgroundTransparency = 1
 ProfileBox.ZIndex = 4
 ProfileBox.Parent = Sidebar
-
 local ProfileLine = Instance.new("Frame")
 ProfileLine.Size = UDim2.new(1, 0, 0, 1)
 ProfileLine.Position = UDim2.new(0, 0, 0, 0)
@@ -2444,7 +2411,6 @@ ProfileLine.BackgroundTransparency = 0.45
 ProfileLine.BorderSizePixel = 0
 ProfileLine.ZIndex = 5
 ProfileLine.Parent = ProfileBox
-
 local AvatarImg = Instance.new("ImageLabel")
 AvatarImg.Size = UDim2.new(0, 32, 0, 32)
 AvatarImg.Position = UDim2.new(0, 12, 0.5, -16)
@@ -2459,7 +2425,6 @@ AvS.Color = Theme.Stroke
 AvS.Thickness = 1.2
 AvS.Transparency = 0.2
 AvS.Parent = AvatarImg
-
 task.spawn(function()
     if LocalPlayer then
         local ok, img = pcall(function()
@@ -2468,7 +2433,6 @@ task.spawn(function()
         if ok and img then AvatarImg.Image = img end
     end
 end)
-
 local UserLbl = Instance.new("TextLabel")
 UserLbl.Size = UDim2.new(1, -56, 0, 16)
 UserLbl.Position = UDim2.new(0, 52, 0, 12)
@@ -2481,7 +2445,6 @@ UserLbl.TextXAlignment = Enum.TextXAlignment.Left
 UserLbl.TextTruncate = Enum.TextTruncate.AtEnd
 UserLbl.ZIndex = 5
 UserLbl.Parent = ProfileBox
-
 local HandleLbl = Instance.new("TextLabel")
 HandleLbl.Size = UDim2.new(1, -56, 0, 14)
 HandleLbl.Position = UDim2.new(0, 52, 0, 29)
@@ -2494,7 +2457,6 @@ HandleLbl.TextXAlignment = Enum.TextXAlignment.Left
 HandleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 HandleLbl.ZIndex = 5
 HandleLbl.Parent = ProfileBox
-
 local ContentHolder = Instance.new("Frame")
 ContentHolder.Name = "ContentHolder"
 ContentHolder.Size = UDim2.new(1, -168, 1, -56)
@@ -2502,7 +2464,6 @@ ContentHolder.Position = UDim2.new(0, 168, 0, 56)
 ContentHolder.BackgroundTransparency = 1
 ContentHolder.ZIndex = 3
 ContentHolder.Parent = Main
-
 local ResizeGrip = Instance.new("TextButton")
 ResizeGrip.Name = "ResizeGrip"
 ResizeGrip.Size = UDim2.new(0, 22, 0, 22)
@@ -2512,7 +2473,6 @@ ResizeGrip.Text = ""
 ResizeGrip.AutoButtonColor = false
 ResizeGrip.ZIndex = 20
 ResizeGrip.Parent = Main
-
 local GripArc = Instance.new("Frame")
 GripArc.Size = UDim2.new(0, 18, 0, 18)
 GripArc.Position = UDim2.new(1, -20, 1, -20)
@@ -2520,7 +2480,6 @@ GripArc.BackgroundTransparency = 1
 GripArc.ClipsDescendants = true
 GripArc.ZIndex = 19
 GripArc.Parent = ResizeGrip
-
 local GripCircle = Instance.new("Frame")
 GripCircle.Size = UDim2.new(0, 32, 0, 32)
 GripCircle.Position = UDim2.new(0, -16, 0, -16)
@@ -2535,14 +2494,12 @@ GripStroke.Color = Theme.SubText
 GripStroke.Thickness = 2.5
 GripStroke.Transparency = 0.35
 GripStroke.Parent = GripCircle
-
 ResizeGrip.MouseEnter:Connect(function()
     TweenService:Create(GripStroke, TweenInfo.new(0.15), { Color = Theme.Accent, Transparency = 0 }):Play()
 end)
 ResizeGrip.MouseLeave:Connect(function()
     TweenService:Create(GripStroke, TweenInfo.new(0.15), { Color = Theme.SubText, Transparency = 0.35 }):Play()
 end)
-
 do
     local resizing, rStart, startSize
     ResizeGrip.InputBegan:Connect(function(inp)
@@ -2566,7 +2523,6 @@ do
         end
     end))
 end
-
 local ResizeHandle = Instance.new("TextButton")
 ResizeHandle.Name = "ResizeHandle"
 ResizeHandle.Size = UDim2.fromOffset(28, 28)
@@ -2577,7 +2533,6 @@ ResizeHandle.AutoButtonColor = false
 ResizeHandle.ClipsDescendants = true
 ResizeHandle.ZIndex = 50
 ResizeHandle.Parent = Main
-
 local ResizeArc = Instance.new("Frame")
 ResizeArc.Name = "ResizeArc"
 ResizeArc.Size = UDim2.fromOffset(52, 52)
@@ -2593,12 +2548,10 @@ ResizeArcStroke.Thickness = 3
 ResizeArcStroke.Color = Theme.SubText
 ResizeArcStroke.Transparency = 0.35
 ResizeArcStroke.Parent = ResizeArc
-
 local isResizing = false
 local resizeStartMouse = Vector2.zero
 local resizeStartSize = Vector2.zero
 local resizeStartPos = Main.Position
-
 ResizeHandle.MouseEnter:Connect(function()
     if not isResizing then
         TweenService:Create(ResizeArcStroke, TweenInfo.new(0.15), {
@@ -2655,7 +2608,6 @@ Track(UserInputService.InputEnded:Connect(function(inp)
         }):Play()
     end
 end))
-
 local OpenPill = Instance.new("TextButton")
 OpenPill.Size = UDim2.new(0, 48, 0, 48)
 OpenPill.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2680,7 +2632,6 @@ StyleCard(OpenPill, OpenPillS)
 local OpenPillScale = Instance.new("UIScale")
 OpenPillScale.Scale = 0.8
 OpenPillScale.Parent = OpenPill
-
 if RealNoxenLogo then
     local pImg = Instance.new("ImageLabel")
     pImg.Size = UDim2.new(0, 28, 0, 28)
@@ -2691,7 +2642,6 @@ if RealNoxenLogo then
     pImg.ScaleType = Enum.ScaleType.Fit
     pImg.Parent = OpenPill
 end
-
 local pillDragged = false
 do
     local dragging, dragStart, startPos
@@ -2716,10 +2666,8 @@ do
         end
     end))
 end
-
 local isUiOpen = true
 isAnimating = false
-
 local function AnimateOpen()
     isUiOpen = true
     Main.Visible = true
@@ -2730,7 +2678,6 @@ local function AnimateOpen()
     TweenService:Create(Main, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { GroupTransparency = 0 }):Play()
     TweenService:Create(MainScale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = targetScale }):Play()
 end
-
 local function SetOpen(state)
     if isAnimating or state == isUiOpen then return end
     isAnimating = true
@@ -2753,7 +2700,6 @@ local function SetOpen(state)
         end)
     end
 end
-
 MinBtn.MouseButton1Click:Connect(function() SetOpen(false) end)
 OpenPill.MouseButton1Click:Connect(function()
     if pillDragged then
@@ -2780,17 +2726,14 @@ CloseBtn.MouseButton1Click:Connect(function()
         pcall(function() ScreenGui:Destroy() end)
     end)
 end)
-
 local ToggleKey = Enum.KeyCode.RightShift
 local ListeningKeybind = false
-
 Track(UserInputService.InputBegan:Connect(function(inp)
     if ListeningKeybind or UserInputService:GetFocusedTextBox() then return end
     if inp.KeyCode == ToggleKey then
         SetOpen(not isUiOpen)
     end
 end))
-
 local NotifyHolder = Instance.new("Frame")
 NotifyHolder.Size = UDim2.new(0, 290, 1, -28)
 NotifyHolder.Position = UDim2.new(1, -304, 0, 14)
@@ -2800,19 +2743,16 @@ local NotifyLayout = Instance.new("UIListLayout")
 NotifyLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 NotifyLayout.Padding = UDim.new(0, 10)
 NotifyLayout.Parent = NotifyHolder
-
 local NoxenHub = {}
 local tabs = {}
 local activeTab = nil
 local tabOrder = 0
-
 function NoxenHub:Notify(title, msg, duration)
     local dur = duration or 2.8
     local wrap = Instance.new("Frame")
     wrap.Size = UDim2.new(1, 0, 0, 66)
     wrap.BackgroundTransparency = 1
     wrap.Parent = NotifyHolder
-
     local card = Instance.new("CanvasGroup")
     card.Size = UDim2.new(1, 0, 1, 0)
     card.Position = UDim2.new(0, 320, 0, 0)
@@ -2837,7 +2777,6 @@ function NoxenHub:Notify(title, msg, duration)
     })
     csg.Rotation = 90
     csg.Parent = cs
-
     local cardBg = Instance.new("Frame")
     cardBg.Size = UDim2.new(1, 0, 1, 0)
     cardBg.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
@@ -2852,7 +2791,6 @@ function NoxenHub:Notify(title, msg, duration)
     })
     cardBgG.Rotation = 90
     cardBgG.Parent = cardBg
-
     local accent = Instance.new("Frame")
     accent.Size = UDim2.new(0, 3, 0, 32)
     accent.Position = UDim2.new(0, 0, 0.5, -16)
@@ -2862,7 +2800,6 @@ function NoxenHub:Notify(title, msg, duration)
     local ac = Instance.new("UICorner")
     ac.CornerRadius = UDim.new(1, 0)
     ac.Parent = accent
-
     if RealNoxenLogo then
         local ni = Instance.new("ImageLabel")
         ni.Size = UDim2.new(0, 22, 0, 22)
@@ -2873,7 +2810,6 @@ function NoxenHub:Notify(title, msg, duration)
         ni.ScaleType = Enum.ScaleType.Fit
         ni.Parent = card
     end
-
     local textX = RealNoxenLogo and 46 or 16
     local t = Instance.new("TextLabel")
     t.Size = UDim2.new(1, -textX - 12, 0, 18)
@@ -2885,7 +2821,6 @@ function NoxenHub:Notify(title, msg, duration)
     t.TextColor3 = Theme.Text
     t.TextXAlignment = Enum.TextXAlignment.Left
     t.Parent = card
-
     local d = Instance.new("TextLabel")
     d.Size = UDim2.new(1, -textX - 12, 0, 16)
     d.Position = UDim2.new(0, textX, 0, 31)
@@ -2897,25 +2832,21 @@ function NoxenHub:Notify(title, msg, duration)
     d.TextXAlignment = Enum.TextXAlignment.Left
     d.TextTruncate = Enum.TextTruncate.AtEnd
     d.Parent = card
-
     local prog = Instance.new("Frame")
     prog.Size = UDim2.new(1, 0, 0, 2)
     prog.Position = UDim2.new(0, 0, 1, -2)
     prog.BackgroundColor3 = Theme.Emerald
     prog.BorderSizePixel = 0
     prog.Parent = card
-
     TweenService:Create(card, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
         Position = UDim2.new(0, 0, 0, 0),
         GroupTransparency = 0
     }):Play()
-
     local hovered = false
     local elapsed = 0
     local dismissed = false
     card.MouseEnter:Connect(function() hovered = true end)
     card.MouseLeave:Connect(function() hovered = false end)
-
     local nConn
     nConn = Track(RunService.RenderStepped:Connect(function(dt)
         if dismissed or not card or not card.Parent then
@@ -2940,7 +2871,6 @@ function NoxenHub:Notify(title, msg, duration)
         end
     end))
 end
-
 function NoxenHub:AddTab(name, iconId)
     tabOrder += 1
     local btn = Instance.new("TextButton")
@@ -2955,7 +2885,6 @@ function NoxenHub:AddTab(name, iconId)
     local bc = Instance.new("UICorner")
     bc.CornerRadius = UDim.new(0, 9)
     bc.Parent = btn
-
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(0, 3, 0, 18)
     bar.Position = UDim2.new(0, 0, 0.5, -9)
@@ -2967,7 +2896,6 @@ function NoxenHub:AddTab(name, iconId)
     local barC = Instance.new("UICorner")
     barC.CornerRadius = UDim.new(1, 0)
     barC.Parent = bar
-
     local ic = Instance.new("ImageLabel")
     ic.Size = UDim2.new(0, 16, 0, 16)
     ic.Position = UDim2.new(0, 12, 0.5, -8)
@@ -2976,7 +2904,6 @@ function NoxenHub:AddTab(name, iconId)
     ic.ImageColor3 = Theme.SubText
     ic.ZIndex = 6
     ic.Parent = btn
-
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, -40, 1, 0)
     lbl.Position = UDim2.new(0, 36, 0, 0)
@@ -2988,7 +2915,6 @@ function NoxenHub:AddTab(name, iconId)
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.ZIndex = 6
     lbl.Parent = btn
-
     local page = Instance.new("ScrollingFrame")
     page.Size = UDim2.new(1, -24, 1, -20)
     page.Position = UDim2.new(0, 12, 0, 10)
@@ -3000,27 +2926,22 @@ function NoxenHub:AddTab(name, iconId)
     page.Visible = false
     page.ZIndex = 4
     page.Parent = ContentHolder
-
     local pl = Instance.new("UIListLayout")
     pl.SortOrder = Enum.SortOrder.LayoutOrder
     pl.Padding = UDim.new(0, 8)
     pl.Parent = page
-
     local pagePad = Instance.new("UIPadding")
     pagePad.PaddingLeft = UDim.new(0, 2)
     pagePad.PaddingRight = UDim.new(0, 4)
     pagePad.PaddingTop = UDim.new(0, 2)
     pagePad.PaddingBottom = UDim.new(0, 8)
     pagePad.Parent = page
-
     local itemOrder = 0
     local function nextOrder()
         itemOrder += 1
         return itemOrder
     end
-
     local tabObj = { Button = btn, Bar = bar, Icon = ic, Label = lbl, Page = page }
-
     local function Select()
         for _, t in ipairs(tabs) do
             t.Page.Visible = false
@@ -3036,7 +2957,6 @@ function NoxenHub:AddTab(name, iconId)
         TweenService:Create(ic, TweenInfo.new(0.16), { ImageColor3 = Theme.Accent }):Play()
         TweenService:Create(lbl, TweenInfo.new(0.16), { TextColor3 = Theme.Text }):Play()
     end
-
     btn.MouseEnter:Connect(function()
         if activeTab ~= tabObj then
             TweenService:Create(btn, TweenInfo.new(0.14), { BackgroundTransparency = 0.55 }):Play()
@@ -3054,7 +2974,6 @@ function NoxenHub:AddTab(name, iconId)
     btn.MouseButton1Click:Connect(Select)
     table.insert(tabs, tabObj)
     if not activeTab then Select() end
-
     function tabObj:AddSection(title)
         local s = Instance.new("TextLabel")
         s.LayoutOrder = nextOrder()
@@ -3068,7 +2987,6 @@ function NoxenHub:AddTab(name, iconId)
         s.ZIndex = 5
         s.Parent = page
     end
-
     function tabObj:AddToggle(label, default, callback)
         local saveKey = "toggle:" .. tostring(label)
         local state = LoadVal(saveKey, default == true) == true
@@ -3090,7 +3008,6 @@ function NoxenHub:AddTab(name, iconId)
         rs.Transparency = 0.25
         rs.Parent = row
         StyleCard(row, rs)
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -68, 1, 0)
         txt.Position = UDim2.new(0, 14, 0, 0)
@@ -3102,7 +3019,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = row
-
         local pill = Instance.new("Frame")
         pill.Size = UDim2.new(0, 38, 0, 20)
         pill.Position = UDim2.new(1, -50, 0.5, -10)
@@ -3112,11 +3028,9 @@ function NoxenHub:AddTab(name, iconId)
         local pc = Instance.new("UICorner")
         pc.CornerRadius = UDim.new(1, 0)
         pc.Parent = pill
-
         local function IsBrightAccent()
             return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
         end
-
         local knob = Instance.new("Frame")
         knob.Size = UDim2.new(0, 14, 0, 14)
         knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
@@ -3126,7 +3040,6 @@ function NoxenHub:AddTab(name, iconId)
         local kc = Instance.new("UICorner")
         kc.CornerRadius = UDim.new(1, 0)
         kc.Parent = knob
-
         row.MouseButton1Click:Connect(function()
             state = not state
             SaveVal(saveKey, state)
@@ -3144,7 +3057,6 @@ function NoxenHub:AddTab(name, iconId)
             end
         end)
     end
-
     function tabObj:AddButton(label, callback)
         local b = Instance.new("TextButton")
         b.LayoutOrder = nextOrder()
@@ -3187,7 +3099,6 @@ function NoxenHub:AddTab(name, iconId)
             if callback then pcall(callback) end
         end)
     end
-
     function tabObj:AddSlider(label, minVal, maxVal, defaultVal, callback)
         local saveKey = "slider:" .. tostring(label)
         local val = math.clamp(tonumber(LoadVal(saveKey, defaultVal or minVal)) or minVal, minVal, maxVal)
@@ -3206,7 +3117,6 @@ function NoxenHub:AddTab(name, iconId)
         bs.Transparency = 0.25
         bs.Parent = box
         StyleCard(box, bs)
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -76, 0, 18)
         txt.Position = UDim2.new(0, 14, 0, 9)
@@ -3218,7 +3128,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = box
-
         local valLbl = Instance.new("TextLabel")
         valLbl.Size = UDim2.new(0, 58, 0, 18)
         valLbl.Position = UDim2.new(1, -70, 0, 9)
@@ -3231,7 +3140,6 @@ function NoxenHub:AddTab(name, iconId)
         valLbl.ZIndex = 6
         valLbl.Parent = box
         table.insert(AccentTexts, valLbl)
-
         local barHit = Instance.new("TextButton")
         barHit.Size = UDim2.new(1, -28, 0, 20)
         barHit.Position = UDim2.new(0, 14, 0, 28)
@@ -3240,7 +3148,6 @@ function NoxenHub:AddTab(name, iconId)
         barHit.AutoButtonColor = false
         barHit.ZIndex = 9
         barHit.Parent = box
-
         local barBg = Instance.new("Frame")
         barBg.Size = UDim2.new(1, 0, 0, 6)
         barBg.Position = UDim2.new(0, 0, 0.5, -3)
@@ -3250,7 +3157,6 @@ function NoxenHub:AddTab(name, iconId)
         local barBgC = Instance.new("UICorner")
         barBgC.CornerRadius = UDim.new(1, 0)
         barBgC.Parent = barBg
-
         local fill = Instance.new("Frame")
         local initRel = (val - minVal) / math.max(1, (maxVal - minVal))
         fill.Size = UDim2.new(initRel, 0, 1, 0)
@@ -3261,7 +3167,6 @@ function NoxenHub:AddTab(name, iconId)
         local fillC = Instance.new("UICorner")
         fillC.CornerRadius = UDim.new(1, 0)
         fillC.Parent = fill
-
         local thumb = Instance.new("Frame")
         thumb.Size = UDim2.new(0, 14, 0, 14)
         thumb.Position = UDim2.new(initRel, -7, 0.5, -7)
@@ -3276,7 +3181,6 @@ function NoxenHub:AddTab(name, iconId)
         thumbS.Color = Theme.Bg
         thumbS.Thickness = 2
         thumbS.Parent = thumb
-
         local dragS = false
         local function UpdateFromX(x)
             local rel = math.clamp((x - barBg.AbsolutePosition.X) / math.max(1, barBg.AbsoluteSize.X), 0, 1)
@@ -3286,7 +3190,6 @@ function NoxenHub:AddTab(name, iconId)
             valLbl.Text = tostring(val)
             if callback then pcall(callback, val) end
         end
-
         barHit.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                 dragS = true
@@ -3305,7 +3208,6 @@ function NoxenHub:AddTab(name, iconId)
             end
         end))
     end
-
     function tabObj:AddDropdown(label, options, defaultOpt, callback)
         local saveKey = "dropdown:" .. tostring(label)
         local selected = LoadVal(saveKey, defaultOpt or (options and options[1]) or "Select")
@@ -3326,14 +3228,12 @@ function NoxenHub:AddTab(name, iconId)
         ws.Transparency = 0.25
         ws.Parent = wrap
         StyleCard(wrap, ws)
-
         local hdr = Instance.new("TextButton")
         hdr.Size = UDim2.new(1, 0, 0, 44)
         hdr.BackgroundTransparency = 1
         hdr.Text = ""
         hdr.ZIndex = 6
         hdr.Parent = wrap
-
         local lblT = Instance.new("TextLabel")
         lblT.Size = UDim2.new(1, -130, 1, 0)
         lblT.Position = UDim2.new(0, 14, 0, 0)
@@ -3345,7 +3245,6 @@ function NoxenHub:AddTab(name, iconId)
         lblT.TextXAlignment = Enum.TextXAlignment.Left
         lblT.ZIndex = 6
         lblT.Parent = hdr
-
         local selT = Instance.new("TextLabel")
         selT.Size = UDim2.new(0, 120, 1, 0)
         selT.Position = UDim2.new(1, -150, 0, 0)
@@ -3358,7 +3257,6 @@ function NoxenHub:AddTab(name, iconId)
         selT.TextTruncate = Enum.TextTruncate.AtEnd
         selT.ZIndex = 7
         selT.Parent = hdr
-
         local chev = Instance.new("ImageLabel")
         chev.Size = UDim2.new(0, 14, 0, 14)
         chev.Position = UDim2.new(1, -24, 0.5, -7)
@@ -3367,7 +3265,6 @@ function NoxenHub:AddTab(name, iconId)
         chev.ImageColor3 = Theme.SubText
         chev.ZIndex = 6
         chev.Parent = hdr
-
         local dropDiv = Instance.new("Frame")
         dropDiv.Size = UDim2.new(1, -24, 0, 1)
         dropDiv.Position = UDim2.new(0, 12, 0, 44)
@@ -3376,7 +3273,6 @@ function NoxenHub:AddTab(name, iconId)
         dropDiv.BorderSizePixel = 0
         dropDiv.ZIndex = 6
         dropDiv.Parent = wrap
-
         local listFrame = Instance.new("Frame")
         listFrame.Size = UDim2.new(1, -16, 0, (#options) * 36 + 8)
         listFrame.Position = UDim2.new(0, 8, 0, 48)
@@ -3393,7 +3289,6 @@ function NoxenHub:AddTab(name, iconId)
         ll.SortOrder = Enum.SortOrder.LayoutOrder
         ll.Padding = UDim.new(0, 4)
         ll.Parent = listFrame
-
         local optBtns = {}
         local function RefreshOpts()
             for _, item in ipairs(optBtns) do
@@ -3411,7 +3306,6 @@ function NoxenHub:AddTab(name, iconId)
                 item.bar.Visible = isSel
             end
         end
-
         for idx, opt in ipairs(options or {}) do
             local ob = Instance.new("TextButton")
             ob.LayoutOrder = idx
@@ -3431,7 +3325,6 @@ function NoxenHub:AddTab(name, iconId)
             os.Thickness = 1
             os.Transparency = (opt == selected) and 0.80 or 0.92
             os.Parent = ob
-
             local obBar = Instance.new("Frame")
             obBar.Size = UDim2.new(0, 3, 0, 14)
             obBar.Position = UDim2.new(0, 0, 0.5, -7)
@@ -3444,7 +3337,6 @@ function NoxenHub:AddTab(name, iconId)
             local obBarC = Instance.new("UICorner")
             obBarC.CornerRadius = UDim.new(1, 0)
             obBarC.Parent = obBar
-
             local dot = Instance.new("ImageLabel")
             dot.Size = UDim2.new(0, 13, 0, 13)
             dot.Position = UDim2.new(1, -22, 0.5, -6)
@@ -3455,7 +3347,6 @@ function NoxenHub:AddTab(name, iconId)
             dot.ZIndex = 8
             dot.Parent = ob
             table.insert(AccentImages, dot)
-
             local ot = Instance.new("TextLabel")
             ot.Size = UDim2.new(1, -34, 1, 0)
             ot.Position = UDim2.new(0, 12, 0, 0)
@@ -3467,7 +3358,6 @@ function NoxenHub:AddTab(name, iconId)
             ot.TextXAlignment = Enum.TextXAlignment.Left
             ot.ZIndex = 8
             ot.Parent = ob
-
             ob.MouseEnter:Connect(function()
                 if opt ~= selected then
                     TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
@@ -3480,7 +3370,6 @@ function NoxenHub:AddTab(name, iconId)
                     TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
                 end
             end)
-
             table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
             ob.MouseButton1Click:Connect(function()
                 selected = opt
@@ -3494,7 +3383,6 @@ function NoxenHub:AddTab(name, iconId)
             end)
         end
         RefreshOpts()
-
         hdr.MouseButton1Click:Connect(function()
             open = not open
             local targetH = open and (54 + (#options) * 36 + 8) or 44
@@ -3502,7 +3390,6 @@ function NoxenHub:AddTab(name, iconId)
             TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
         end)
     end
-
     function tabObj:AddKeybind(label, defaultKey, callback)
         local saveKey = "keybind:" .. tostring(label)
         local currentKey = defaultKey or Enum.KeyCode.RightShift
@@ -3527,7 +3414,6 @@ function NoxenHub:AddTab(name, iconId)
         rs.Transparency = 0.25
         rs.Parent = row
         StyleCard(row, rs)
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -130, 1, 0)
         txt.Position = UDim2.new(0, 14, 0, 0)
@@ -3539,7 +3425,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = row
-
         local keyBtn = Instance.new("TextButton")
         keyBtn.Size = UDim2.new(0, 96, 0, 26)
         keyBtn.Position = UDim2.new(1, -108, 0.5, -13)
@@ -3560,7 +3445,6 @@ function NoxenHub:AddTab(name, iconId)
         ks.Thickness = 1
         ks.Transparency = 0.3
         ks.Parent = keyBtn
-
         keyBtn.MouseEnter:Connect(function()
             TweenService:Create(keyBtn, TweenInfo.new(0.14), { BackgroundColor3 = Theme.SurfaceHover }):Play()
             TweenService:Create(ks, TweenInfo.new(0.14), { Color = Theme.Accent, Transparency = 0.1 }):Play()
@@ -3590,7 +3474,6 @@ function NoxenHub:AddTab(name, iconId)
             end)
         end)
     end
-
     function tabObj:AddColorSwatches(label, presets, callback)
         local box = Instance.new("Frame")
         box.LayoutOrder = nextOrder()
@@ -3607,7 +3490,6 @@ function NoxenHub:AddTab(name, iconId)
         bs.Transparency = 0.25
         bs.Parent = box
         StyleCard(box, bs)
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -180, 1, 0)
         txt.Position = UDim2.new(0, 14, 0, 0)
@@ -3619,7 +3501,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = box
-
         local holder = Instance.new("Frame")
         holder.Size = UDim2.new(0, (#presets) * 28, 0, 24)
         holder.Position = UDim2.new(1, -((#presets) * 28) - 12, 0.5, -12)
@@ -3632,7 +3513,6 @@ function NoxenHub:AddTab(name, iconId)
         hl.VerticalAlignment = Enum.VerticalAlignment.Center
         hl.Padding = UDim.new(0, 6)
         hl.Parent = holder
-
         for _, p in ipairs(presets) do
             local sw = Instance.new("TextButton")
             sw.Size = UDim2.new(0, 22, 0, 22)
@@ -3679,7 +3559,6 @@ function NoxenHub:AddTab(name, iconId)
             end)
         end
     end
-
     function tabObj:AddDropdownWithAction(label, options, defaultOpt, actionLabel, callback)
         local saveKey = "dropdown:" .. tostring(label)
         local selected = LoadVal(saveKey, defaultOpt or (options and options[1]) or "Select")
@@ -3690,7 +3569,6 @@ function NoxenHub:AddTab(name, iconId)
         rowWrap.BackgroundTransparency = 1
         rowWrap.ZIndex = 5
         rowWrap.Parent = page
-
         local wrap = Instance.new("Frame")
         wrap.Size = UDim2.new(1, -92, 1, 0)
         wrap.BackgroundColor3 = Theme.Surface
@@ -3706,14 +3584,12 @@ function NoxenHub:AddTab(name, iconId)
         ws.Transparency = 0.25
         ws.Parent = wrap
         StyleCard(wrap, ws)
-
         local hdr = Instance.new("TextButton")
         hdr.Size = UDim2.new(1, 0, 0, 44)
         hdr.BackgroundTransparency = 1
         hdr.Text = ""
         hdr.ZIndex = 6
         hdr.Parent = wrap
-
         local lblT = Instance.new("TextLabel")
         lblT.Size = UDim2.new(1, -110, 1, 0)
         lblT.Position = UDim2.new(0, 14, 0, 0)
@@ -3725,7 +3601,6 @@ function NoxenHub:AddTab(name, iconId)
         lblT.TextXAlignment = Enum.TextXAlignment.Left
         lblT.ZIndex = 6
         lblT.Parent = hdr
-
         local selT = Instance.new("TextLabel")
         selT.Size = UDim2.new(0, 96, 1, 0)
         selT.Position = UDim2.new(1, -124, 0, 0)
@@ -3738,7 +3613,6 @@ function NoxenHub:AddTab(name, iconId)
         selT.TextTruncate = Enum.TextTruncate.AtEnd
         selT.ZIndex = 7
         selT.Parent = hdr
-
         local chev = Instance.new("ImageLabel")
         chev.Size = UDim2.new(0, 14, 0, 14)
         chev.Position = UDim2.new(1, -24, 0.5, -7)
@@ -3747,7 +3621,6 @@ function NoxenHub:AddTab(name, iconId)
         chev.ImageColor3 = Theme.SubText
         chev.ZIndex = 6
         chev.Parent = hdr
-
         local dropDiv = Instance.new("Frame")
         dropDiv.Size = UDim2.new(1, -24, 0, 1)
         dropDiv.Position = UDim2.new(0, 12, 0, 44)
@@ -3756,7 +3629,6 @@ function NoxenHub:AddTab(name, iconId)
         dropDiv.BorderSizePixel = 0
         dropDiv.ZIndex = 6
         dropDiv.Parent = wrap
-
         local listFrame = Instance.new("Frame")
         listFrame.Size = UDim2.new(1, -16, 0, (#options) * 36 + 8)
         listFrame.Position = UDim2.new(0, 8, 0, 48)
@@ -3773,7 +3645,6 @@ function NoxenHub:AddTab(name, iconId)
         ll.SortOrder = Enum.SortOrder.LayoutOrder
         ll.Padding = UDim.new(0, 4)
         ll.Parent = listFrame
-
         local optBtns = {}
         local function RefreshOpts()
             for _, item in ipairs(optBtns) do
@@ -3791,7 +3662,6 @@ function NoxenHub:AddTab(name, iconId)
                 item.bar.Visible = isSel
             end
         end
-
         for idx, opt in ipairs(options or {}) do
             local ob = Instance.new("TextButton")
             ob.LayoutOrder = idx
@@ -3811,7 +3681,6 @@ function NoxenHub:AddTab(name, iconId)
             os.Thickness = 1
             os.Transparency = (opt == selected) and 0.80 or 0.92
             os.Parent = ob
-
             local obBar = Instance.new("Frame")
             obBar.Size = UDim2.new(0, 3, 0, 14)
             obBar.Position = UDim2.new(0, 0, 0.5, -7)
@@ -3824,7 +3693,6 @@ function NoxenHub:AddTab(name, iconId)
             local obBarC = Instance.new("UICorner")
             obBarC.CornerRadius = UDim.new(1, 0)
             obBarC.Parent = obBar
-
             local dot = Instance.new("ImageLabel")
             dot.Size = UDim2.new(0, 13, 0, 13)
             dot.Position = UDim2.new(1, -22, 0.5, -6)
@@ -3835,7 +3703,6 @@ function NoxenHub:AddTab(name, iconId)
             dot.ZIndex = 8
             dot.Parent = ob
             table.insert(AccentImages, dot)
-
             local ot = Instance.new("TextLabel")
             ot.Size = UDim2.new(1, -34, 1, 0)
             ot.Position = UDim2.new(0, 12, 0, 0)
@@ -3847,7 +3714,6 @@ function NoxenHub:AddTab(name, iconId)
             ot.TextXAlignment = Enum.TextXAlignment.Left
             ot.ZIndex = 8
             ot.Parent = ob
-
             ob.MouseEnter:Connect(function()
                 if opt ~= selected then
                     TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
@@ -3860,7 +3726,6 @@ function NoxenHub:AddTab(name, iconId)
                     TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
                 end
             end)
-
             table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
             ob.MouseButton1Click:Connect(function()
                 selected = opt
@@ -3873,14 +3738,12 @@ function NoxenHub:AddTab(name, iconId)
             end)
         end
         RefreshOpts()
-
         hdr.MouseButton1Click:Connect(function()
             open = not open
             local targetH = open and (54 + (#options) * 36 + 8) or 44
             TweenService:Create(rowWrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
             TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
         end)
-
         local actBtn = Instance.new("TextButton")
         actBtn.Size = UDim2.new(0, 84, 0, 44)
         actBtn.Position = UDim2.new(1, -84, 0, 0)
@@ -3920,7 +3783,6 @@ function NoxenHub:AddTab(name, iconId)
             if callback then pcall(callback, selected) end
         end)
     end
-
     function tabObj:AddInputWithAction(placeholder, actionLabel, callback)
         local rowWrap = Instance.new("Frame")
         rowWrap.LayoutOrder = nextOrder()
@@ -3928,7 +3790,6 @@ function NoxenHub:AddTab(name, iconId)
         rowWrap.BackgroundTransparency = 1
         rowWrap.ZIndex = 5
         rowWrap.Parent = page
-
         local inBox = Instance.new("Frame")
         inBox.Size = UDim2.new(1, -92, 1, 0)
         inBox.BackgroundColor3 = Theme.Surface
@@ -3943,7 +3804,6 @@ function NoxenHub:AddTab(name, iconId)
         is.Transparency = 0.25
         is.Parent = inBox
         StyleCard(inBox, is)
-
         local tb = Instance.new("TextBox")
         tb.Size = UDim2.new(1, -24, 1, 0)
         tb.Position = UDim2.new(0, 12, 0, 0)
@@ -3964,7 +3824,6 @@ function NoxenHub:AddTab(name, iconId)
         tb.FocusLost:Connect(function()
             TweenService:Create(is, TweenInfo.new(0.16), { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.84 }):Play()
         end)
-
         local actBtn = Instance.new("TextButton")
         actBtn.Size = UDim2.new(0, 84, 1, 0)
         actBtn.Position = UDim2.new(1, -84, 0, 0)
@@ -4004,7 +3863,6 @@ function NoxenHub:AddTab(name, iconId)
             if callback then pcall(callback, tb.Text) end
         end)
     end
-
     function tabObj:AddCheckbox(label, default, callback)
         local saveKey = "checkbox:" .. tostring(label)
         local state = LoadVal(saveKey, default == true) == true
@@ -4026,7 +3884,6 @@ function NoxenHub:AddTab(name, iconId)
         rs.Transparency = 0.25
         rs.Parent = row
         StyleCard(row, rs)
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -56, 1, 0)
         txt.Position = UDim2.new(0, 14, 0, 0)
@@ -4038,7 +3895,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = row
-
         local chk = Instance.new("Frame")
         chk.Size = UDim2.new(0, 20, 0, 20)
         chk.Position = UDim2.new(1, -34, 0.5, -10)
@@ -4054,7 +3910,6 @@ function NoxenHub:AddTab(name, iconId)
         chkS.Thickness = 1
         chkS.Transparency = state and 0.85 or 0.78
         chkS.Parent = chk
-
         row.MouseButton1Click:Connect(function()
             state = not state
             SaveVal(saveKey, state)
@@ -4072,7 +3927,6 @@ function NoxenHub:AddTab(name, iconId)
             end
         end)
     end
-
     function tabObj:AddMultiDropdown(label, options, defaultSelected, callback)
         local saveKey = "multi:" .. tostring(label)
         local savedList = LoadVal(saveKey, defaultSelected)
@@ -4081,7 +3935,6 @@ function NoxenHub:AddTab(name, iconId)
             for _, v in ipairs(savedList) do selectedMap[v] = true end
         end
         local open = false
-
         local function GetSelectedList()
             local list = {}
             for _, opt in ipairs(options or {}) do
@@ -4089,13 +3942,11 @@ function NoxenHub:AddTab(name, iconId)
             end
             return list
         end
-
         local function FormatSelected()
             local list = GetSelectedList()
             if #list == 0 then return "None" end
             return table.concat(list, ", ")
         end
-
         local wrap = Instance.new("Frame")
         wrap.LayoutOrder = nextOrder()
         wrap.Size = UDim2.new(1, -6, 0, 44)
@@ -4112,14 +3963,12 @@ function NoxenHub:AddTab(name, iconId)
         ws.Transparency = 0.25
         ws.Parent = wrap
         StyleCard(wrap, ws)
-
         local hdr = Instance.new("TextButton")
         hdr.Size = UDim2.new(1, 0, 0, 44)
         hdr.BackgroundTransparency = 1
         hdr.Text = ""
         hdr.ZIndex = 6
         hdr.Parent = wrap
-
         local lblT = Instance.new("TextLabel")
         lblT.Size = UDim2.new(1, -155, 1, 0)
         lblT.Position = UDim2.new(0, 14, 0, 0)
@@ -4131,7 +3980,6 @@ function NoxenHub:AddTab(name, iconId)
         lblT.TextXAlignment = Enum.TextXAlignment.Left
         lblT.ZIndex = 6
         lblT.Parent = hdr
-
         local selT = Instance.new("TextLabel")
         selT.Size = UDim2.new(0, 130, 1, 0)
         selT.Position = UDim2.new(1, -160, 0, 0)
@@ -4144,7 +3992,6 @@ function NoxenHub:AddTab(name, iconId)
         selT.TextTruncate = Enum.TextTruncate.AtEnd
         selT.ZIndex = 7
         selT.Parent = hdr
-
         local chev = Instance.new("ImageLabel")
         chev.Size = UDim2.new(0, 14, 0, 14)
         chev.Position = UDim2.new(1, -24, 0.5, -7)
@@ -4153,7 +4000,6 @@ function NoxenHub:AddTab(name, iconId)
         chev.ImageColor3 = Theme.SubText
         chev.ZIndex = 6
         chev.Parent = hdr
-
         local dropDiv = Instance.new("Frame")
         dropDiv.Size = UDim2.new(1, -24, 0, 1)
         dropDiv.Position = UDim2.new(0, 12, 0, 44)
@@ -4162,7 +4008,6 @@ function NoxenHub:AddTab(name, iconId)
         dropDiv.BorderSizePixel = 0
         dropDiv.ZIndex = 6
         dropDiv.Parent = wrap
-
         local listFrame = Instance.new("Frame")
         listFrame.Size = UDim2.new(1, -16, 0, (#options) * 36 + 8)
         listFrame.Position = UDim2.new(0, 8, 0, 48)
@@ -4179,7 +4024,6 @@ function NoxenHub:AddTab(name, iconId)
         ll.SortOrder = Enum.SortOrder.LayoutOrder
         ll.Padding = UDim.new(0, 4)
         ll.Parent = listFrame
-
         local optBtns = {}
         local function RefreshOpts()
             for _, item in ipairs(optBtns) do
@@ -4198,7 +4042,6 @@ function NoxenHub:AddTab(name, iconId)
             end
             selT.Text = FormatSelected()
         end
-
         for idx, opt in ipairs(options or {}) do
             local isInit = (selectedMap[opt] == true)
             local ob = Instance.new("TextButton")
@@ -4219,7 +4062,6 @@ function NoxenHub:AddTab(name, iconId)
             os.Thickness = 1
             os.Transparency = isInit and 0.80 or 0.92
             os.Parent = ob
-
             local obBar = Instance.new("Frame")
             obBar.Size = UDim2.new(0, 3, 0, 14)
             obBar.Position = UDim2.new(0, 0, 0.5, -7)
@@ -4232,7 +4074,6 @@ function NoxenHub:AddTab(name, iconId)
             local obBarC = Instance.new("UICorner")
             obBarC.CornerRadius = UDim.new(1, 0)
             obBarC.Parent = obBar
-
             local dot = Instance.new("ImageLabel")
             dot.Size = UDim2.new(0, 13, 0, 13)
             dot.Position = UDim2.new(1, -22, 0.5, -6)
@@ -4243,7 +4084,6 @@ function NoxenHub:AddTab(name, iconId)
             dot.ZIndex = 8
             dot.Parent = ob
             table.insert(AccentImages, dot)
-
             local ot = Instance.new("TextLabel")
             ot.Size = UDim2.new(1, -34, 1, 0)
             ot.Position = UDim2.new(0, 12, 0, 0)
@@ -4255,7 +4095,6 @@ function NoxenHub:AddTab(name, iconId)
             ot.TextXAlignment = Enum.TextXAlignment.Left
             ot.ZIndex = 8
             ot.Parent = ob
-
             ob.MouseEnter:Connect(function()
                 if not selectedMap[opt] then
                     TweenService:Create(ob, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(22, 26, 38), BackgroundTransparency = 0.22 }):Play()
@@ -4268,7 +4107,6 @@ function NoxenHub:AddTab(name, iconId)
                     TweenService:Create(ot, TweenInfo.new(0.12), { TextColor3 = Theme.SubText }):Play()
                 end
             end)
-
             table.insert(optBtns, { btn = ob, stroke = os, txt = ot, dot = dot, bar = obBar, val = opt })
             ob.MouseButton1Click:Connect(function()
                 selectedMap[opt] = not selectedMap[opt]
@@ -4279,7 +4117,6 @@ function NoxenHub:AddTab(name, iconId)
             end)
         end
         RefreshOpts()
-
         hdr.MouseButton1Click:Connect(function()
             open = not open
             local targetH = open and (54 + (#options) * 36 + 8) or 44
@@ -4287,7 +4124,6 @@ function NoxenHub:AddTab(name, iconId)
             TweenService:Create(chev, TweenInfo.new(0.2), { Rotation = open and 180 or 0 }):Play()
         end)
     end
-
     function tabObj:AddColorPicker(label, defaultColor, callback)
         local saveColorKey = "color:" .. tostring(label)
         local col = defaultColor or Color3.fromRGB(52, 211, 153)
@@ -4297,11 +4133,9 @@ function NoxenHub:AddTab(name, iconId)
         end
         local h, s, v = col:ToHSV()
         local open = false
-
         local function ToHex(c)
             return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
         end
-
         local wrap = Instance.new("Frame")
         wrap.LayoutOrder = nextOrder()
         wrap.Size = UDim2.new(1, -6, 0, 44)
@@ -4318,14 +4152,12 @@ function NoxenHub:AddTab(name, iconId)
         ws.Transparency = 0.25
         ws.Parent = wrap
         StyleCard(wrap, ws)
-
         local hdr = Instance.new("TextButton")
         hdr.Size = UDim2.new(1, 0, 0, 44)
         hdr.BackgroundTransparency = 1
         hdr.Text = ""
         hdr.ZIndex = 6
         hdr.Parent = wrap
-
         local lblT = Instance.new("TextLabel")
         lblT.Size = UDim2.new(1, -130, 1, 0)
         lblT.Position = UDim2.new(0, 14, 0, 0)
@@ -4337,7 +4169,6 @@ function NoxenHub:AddTab(name, iconId)
         lblT.TextXAlignment = Enum.TextXAlignment.Left
         lblT.ZIndex = 6
         lblT.Parent = hdr
-
         local hexLbl = Instance.new("TextLabel")
         hexLbl.Size = UDim2.new(0, 64, 1, 0)
         hexLbl.Position = UDim2.new(1, -110, 0, 0)
@@ -4349,7 +4180,6 @@ function NoxenHub:AddTab(name, iconId)
         hexLbl.TextXAlignment = Enum.TextXAlignment.Right
         hexLbl.ZIndex = 6
         hexLbl.Parent = hdr
-
         local preview = Instance.new("Frame")
         preview.Size = UDim2.new(0, 28, 0, 18)
         preview.Position = UDim2.new(1, -40, 0.5, -9)
@@ -4365,7 +4195,6 @@ function NoxenHub:AddTab(name, iconId)
         prevS.Thickness = 1
         prevS.Transparency = 0.78
         prevS.Parent = preview
-
         local cpDiv = Instance.new("Frame")
         cpDiv.Size = UDim2.new(1, -24, 0, 1)
         cpDiv.Position = UDim2.new(0, 12, 0, 44)
@@ -4374,7 +4203,6 @@ function NoxenHub:AddTab(name, iconId)
         cpDiv.BorderSizePixel = 0
         cpDiv.ZIndex = 6
         cpDiv.Parent = wrap
-
         local svBox = Instance.new("TextButton")
         svBox.Size = UDim2.new(1, -56, 0, 124)
         svBox.Position = UDim2.new(0, 12, 0, 54)
@@ -4387,7 +4215,6 @@ function NoxenHub:AddTab(name, iconId)
         local svC = Instance.new("UICorner")
         svC.CornerRadius = UDim.new(0, 8)
         svC.Parent = svBox
-
         local whiteOverlay = Instance.new("Frame")
         whiteOverlay.Size = UDim2.new(1, 0, 1, 0)
         whiteOverlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
@@ -4401,7 +4228,6 @@ function NoxenHub:AddTab(name, iconId)
         })
         wg.Rotation = 0
         wg.Parent = whiteOverlay
-
         local blackOverlay = Instance.new("Frame")
         blackOverlay.Size = UDim2.new(1, 0, 1, 0)
         blackOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -4415,7 +4241,6 @@ function NoxenHub:AddTab(name, iconId)
         })
         bg.Rotation = 90
         bg.Parent = blackOverlay
-
         local svKnob = Instance.new("Frame")
         svKnob.Size = UDim2.new(0, 12, 0, 12)
         svKnob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4431,7 +4256,6 @@ function NoxenHub:AddTab(name, iconId)
         svKS.Color = Color3.fromRGB(0, 0, 0)
         svKS.Thickness = 1.5
         svKS.Parent = svKnob
-
         local hueBar = Instance.new("TextButton")
         hueBar.Size = UDim2.new(0, 22, 0, 124)
         hueBar.Position = UDim2.new(1, -34, 0, 54)
@@ -4455,7 +4279,6 @@ function NoxenHub:AddTab(name, iconId)
         })
         hueG.Rotation = 90
         hueG.Parent = hueBar
-
         local hueKnob = Instance.new("Frame")
         hueKnob.Size = UDim2.new(1, 4, 0, 5)
         hueKnob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4471,7 +4294,6 @@ function NoxenHub:AddTab(name, iconId)
         hueKS.Color = Color3.fromRGB(0, 0, 0)
         hueKS.Thickness = 1.2
         hueKS.Parent = hueKnob
-
         local function ApplyColor()
             col = Color3.fromHSV(h, s, v)
             svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
@@ -4481,7 +4303,6 @@ function NoxenHub:AddTab(name, iconId)
             hueKnob.Position = UDim2.new(0.5, 0, h, 0)
             if callback then pcall(callback, col) end
         end
-
         local dragSV, dragHue = false, false
         local function UpdateSV(pos)
             s = math.clamp((pos.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
@@ -4492,7 +4313,6 @@ function NoxenHub:AddTab(name, iconId)
             h = math.clamp((pos.Y - hueBar.AbsolutePosition.Y) / math.max(1, hueBar.AbsoluteSize.Y), 0, 0.999)
             ApplyColor()
         end
-
         svBox.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                 dragSV = true
@@ -4520,7 +4340,6 @@ function NoxenHub:AddTab(name, iconId)
                 dragHue = false
             end
         end))
-
         hdr.MouseButton1Click:Connect(function()
             open = not open
             TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
@@ -4528,7 +4347,6 @@ function NoxenHub:AddTab(name, iconId)
             }):Play()
         end)
     end
-
     function tabObj:AddToggleWithColor(label, defaultState, defaultColor, onToggle, onColor)
         local saveToggleKey = "toggle:" .. tostring(label)
         local saveColorKey = "color:" .. tostring(label)
@@ -4540,11 +4358,9 @@ function NoxenHub:AddTab(name, iconId)
         end
         local h, s, v = col:ToHSV()
         local open = false
-
         local function IsBrightAccent()
             return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
         end
-
         local wrap = Instance.new("Frame")
         wrap.LayoutOrder = nextOrder()
         wrap.Size = UDim2.new(1, -6, 0, 44)
@@ -4561,14 +4377,12 @@ function NoxenHub:AddTab(name, iconId)
         ws.Transparency = 0.25
         ws.Parent = wrap
         StyleCard(wrap, ws)
-
         local hdr = Instance.new("TextButton")
         hdr.Size = UDim2.new(1, 0, 0, 44)
         hdr.BackgroundTransparency = 1
         hdr.Text = ""
         hdr.ZIndex = 6
         hdr.Parent = wrap
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -110, 1, 0)
         txt.Position = UDim2.new(0, 14, 0, 0)
@@ -4580,7 +4394,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = hdr
-
         local swatchBtn = Instance.new("TextButton")
         swatchBtn.Size = UDim2.new(0, 24, 0, 18)
         swatchBtn.Position = UDim2.new(1, -82, 0.5, -9)
@@ -4598,7 +4411,6 @@ function NoxenHub:AddTab(name, iconId)
         swS.Thickness = 1
         swS.Transparency = 0.72
         swS.Parent = swatchBtn
-
         local pill = Instance.new("Frame")
         pill.Size = UDim2.new(0, 38, 0, 20)
         pill.Position = UDim2.new(1, -50, 0.5, -10)
@@ -4608,7 +4420,6 @@ function NoxenHub:AddTab(name, iconId)
         local pc = Instance.new("UICorner")
         pc.CornerRadius = UDim.new(1, 0)
         pc.Parent = pill
-
         local knob = Instance.new("Frame")
         knob.Size = UDim2.new(0, 14, 0, 14)
         knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
@@ -4618,7 +4429,6 @@ function NoxenHub:AddTab(name, iconId)
         local kc = Instance.new("UICorner")
         kc.CornerRadius = UDim.new(1, 0)
         kc.Parent = knob
-
         hdr.MouseButton1Click:Connect(function()
             state = not state
             SaveVal(saveToggleKey, state)
@@ -4635,7 +4445,6 @@ function NoxenHub:AddTab(name, iconId)
                 TweenService:Create(knob, ti, { BackgroundColor3 = IsBrightAccent() and Color3.fromRGB(16, 18, 28) or Theme.Accent }):Play()
             end
         end)
-
         local cpDiv = Instance.new("Frame")
         cpDiv.Size = UDim2.new(1, -24, 0, 1)
         cpDiv.Position = UDim2.new(0, 12, 0, 44)
@@ -4644,7 +4453,6 @@ function NoxenHub:AddTab(name, iconId)
         cpDiv.BorderSizePixel = 0
         cpDiv.ZIndex = 6
         cpDiv.Parent = wrap
-
         local svBox = Instance.new("TextButton")
         svBox.Size = UDim2.new(1, -56, 0, 124)
         svBox.Position = UDim2.new(0, 12, 0, 54)
@@ -4657,7 +4465,6 @@ function NoxenHub:AddTab(name, iconId)
         local svC = Instance.new("UICorner")
         svC.CornerRadius = UDim.new(0, 8)
         svC.Parent = svBox
-
         local whiteOverlay = Instance.new("Frame")
         whiteOverlay.Size = UDim2.new(1, 0, 1, 0)
         whiteOverlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
@@ -4671,7 +4478,6 @@ function NoxenHub:AddTab(name, iconId)
         })
         wg.Rotation = 0
         wg.Parent = whiteOverlay
-
         local blackOverlay = Instance.new("Frame")
         blackOverlay.Size = UDim2.new(1, 0, 1, 0)
         blackOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -4685,7 +4491,6 @@ function NoxenHub:AddTab(name, iconId)
         })
         bg.Rotation = 90
         bg.Parent = blackOverlay
-
         local svKnob = Instance.new("Frame")
         svKnob.Size = UDim2.new(0, 12, 0, 12)
         svKnob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4701,7 +4506,6 @@ function NoxenHub:AddTab(name, iconId)
         svKS.Color = Color3.fromRGB(0, 0, 0)
         svKS.Thickness = 1.5
         svKS.Parent = svKnob
-
         local hueBar = Instance.new("TextButton")
         hueBar.Size = UDim2.new(0, 22, 0, 124)
         hueBar.Position = UDim2.new(1, -34, 0, 54)
@@ -4725,7 +4529,6 @@ function NoxenHub:AddTab(name, iconId)
         })
         hueG.Rotation = 90
         hueG.Parent = hueBar
-
         local hueKnob = Instance.new("Frame")
         hueKnob.Size = UDim2.new(1, 4, 0, 5)
         hueKnob.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -4741,7 +4544,6 @@ function NoxenHub:AddTab(name, iconId)
         hueKS.Color = Color3.fromRGB(0, 0, 0)
         hueKS.Thickness = 1.2
         hueKS.Parent = hueKnob
-
         local function ApplyColor()
             col = Color3.fromHSV(h, s, v)
             svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
@@ -4750,7 +4552,6 @@ function NoxenHub:AddTab(name, iconId)
             hueKnob.Position = UDim2.new(0.5, 0, h, 0)
             if onColor then pcall(onColor, col) end
         end
-
         local dragSV, dragHue = false, false
         local function UpdateSV(pos)
             s = math.clamp((pos.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
@@ -4761,7 +4562,6 @@ function NoxenHub:AddTab(name, iconId)
             h = math.clamp((pos.Y - hueBar.AbsolutePosition.Y) / math.max(1, hueBar.AbsoluteSize.Y), 0, 0.999)
             ApplyColor()
         end
-
         svBox.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                 dragSV = true
@@ -4789,7 +4589,6 @@ function NoxenHub:AddTab(name, iconId)
                 dragHue = false
             end
         end))
-
         swatchBtn.MouseButton1Click:Connect(function()
             open = not open
             TweenService:Create(wrap, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
@@ -4797,7 +4596,6 @@ function NoxenHub:AddTab(name, iconId)
             }):Play()
         end)
     end
-
     function tabObj:AddToggleWithKeybind(label, defaultState, defaultKey, onToggle, onKeyChange)
         local saveToggleKey = "toggle:" .. tostring(label)
         local saveBindKey = "keybind:" .. tostring(label)
@@ -4808,11 +4606,9 @@ function NoxenHub:AddTab(name, iconId)
             currentKey = Enum.KeyCode[savedKeyName]
         end
         local waiting = false
-
         local function IsBrightAccent()
             return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
         end
-
         local row = Instance.new("TextButton")
         row.LayoutOrder = nextOrder()
         row.Size = UDim2.new(1, -6, 0, 44)
@@ -4831,7 +4627,6 @@ function NoxenHub:AddTab(name, iconId)
         rs.Transparency = 0.25
         rs.Parent = row
         StyleCard(row, rs)
-
         local txt = Instance.new("TextLabel")
         txt.Size = UDim2.new(1, -130, 1, 0)
         txt.Position = UDim2.new(0, 14, 0, 0)
@@ -4843,7 +4638,6 @@ function NoxenHub:AddTab(name, iconId)
         txt.TextXAlignment = Enum.TextXAlignment.Left
         txt.ZIndex = 6
         txt.Parent = row
-
         local keyBtn = Instance.new("TextButton")
         keyBtn.Size = UDim2.new(0, 56, 0, 22)
         keyBtn.Position = UDim2.new(1, -114, 0.5, -11)
@@ -4865,7 +4659,6 @@ function NoxenHub:AddTab(name, iconId)
         kbs.Thickness = 1
         kbs.Transparency = 0.86
         kbs.Parent = keyBtn
-
         local pill = Instance.new("Frame")
         pill.Size = UDim2.new(0, 38, 0, 20)
         pill.Position = UDim2.new(1, -50, 0.5, -10)
@@ -4875,7 +4668,6 @@ function NoxenHub:AddTab(name, iconId)
         local pc = Instance.new("UICorner")
         pc.CornerRadius = UDim.new(1, 0)
         pc.Parent = pill
-
         local knob = Instance.new("Frame")
         knob.Size = UDim2.new(0, 14, 0, 14)
         knob.Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
@@ -4885,7 +4677,6 @@ function NoxenHub:AddTab(name, iconId)
         local kc = Instance.new("UICorner")
         kc.CornerRadius = UDim.new(1, 0)
         kc.Parent = knob
-
         local function SetState(newState, silent)
             state = newState
             SaveVal(saveToggleKey, state)
@@ -4896,11 +4687,9 @@ function NoxenHub:AddTab(name, iconId)
             }):Play()
             if not silent and onToggle then pcall(onToggle, state) end
         end
-
         row.MouseButton1Click:Connect(function()
             SetState(not state)
         end)
-
         keyBtn.MouseButton1Click:Connect(function()
             if waiting then return end
             waiting = true
@@ -4921,14 +4710,12 @@ function NoxenHub:AddTab(name, iconId)
                 end
             end)
         end)
-
         Track(UserInputService.InputBegan:Connect(function(inp)
             if UserInputService:GetFocusedTextBox() or waiting or ListeningKeybind then return end
             if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == currentKey then
                 SetState(not state)
             end
         end))
-
         table.insert(ThemeRefreshers, function(ti)
             if state then
                 TweenService:Create(pill, ti, { BackgroundColor3 = Theme.Emerald }):Play()
@@ -4937,15 +4724,20 @@ function NoxenHub:AddTab(name, iconId)
         end)
         return { Set = SetState }
     end
-
     return tabObj
 end
-
 AnimateOpen()
-
-
+local UNSAFE_ON_LOAD = {
+    autoMoonwalk = true,
+    antiKnock = true,
+    noPickupSlow = true,
+}
 local function SyncSavedToggle(label, field, defaultVal)
     local v = LoadVal("toggle:" .. label, defaultVal) == true
+    if UNSAFE_ON_LOAD[field] and v then
+        v = false
+        SaveVal("toggle:" .. label, false)
+    end
     DIST_API.state[field] = v
     return v
 end
@@ -4968,7 +4760,6 @@ local function SyncSavedSlider(label, field, defaultVal)
     DIST_API.state[field] = v
     return v
 end
-
 DIST_API.state.espEnabled = true
 local VisualsTab = NoxenHub:AddTab("Visuals", Icons.Eye)
 VisualsTab:AddSection("Player ESP")
@@ -4985,7 +4776,6 @@ end)
 VisualsTab:AddCheckbox("Player Names", SyncSavedCheck("Player Names", "showNames", false), function(v)
     DIST_API.state.showNames = v
 end)
-
 VisualsTab:AddSection("World ESP")
 VisualsTab:AddToggleWithColor("Generator Aura", SyncSavedToggle("Generator Aura", "showGens", false), SyncSavedColor("Generator Aura", "genColor", DIST_API.state.genColor), function(v)
     DIST_API.state.showGens = v
@@ -5020,7 +4810,6 @@ VisualsTab:AddToggleWithColor("Trap Aura", SyncSavedToggle("Trap Aura", "showTra
 end, function(c)
     DIST_API.state.trapColor = c
 end)
-
 VisualsTab:AddSection("Map")
 VisualsTab:AddToggle("Fullbright", SyncSavedToggle("Fullbright", "fullbright", false), function(v)
     DIST_API.state.fullbright = v
@@ -5041,7 +4830,6 @@ VisualsTab:AddSlider("Camera FOV", 70, 120, initFov, function(v)
         workspace.CurrentCamera.FieldOfView = v
     end
 end)
-
 local HelpersTab = NoxenHub:AddTab("Helpers", Icons.User)
 HelpersTab:AddSection("Player Helpers")
 HelpersTab:AddToggle("Auto Skill Check", SyncSavedToggle("Auto Skill Check", "autoSkillCheck", false), function(v)
@@ -5067,7 +4855,6 @@ end)
 HelpersTab:AddToggle("No Pickup Slow (Killer)", SyncSavedToggle("No Pickup Slow (Killer)", "noPickupSlow", false), function(v)
     DIST_API.state.noPickupSlow = v
 end)
-
 HelpersTab:AddSection("Movement & Survival")
 HelpersTab:AddToggle("No Window Blocked", SyncSavedToggle("No Window Blocked", "noWindowBlocked", false), function(v)
     if DIST_API.setNoWindowBlocked then DIST_API.setNoWindowBlocked(v) else DIST_API.state.noWindowBlocked = v end
@@ -5090,7 +4877,6 @@ end
 HelpersTab:AddButton("Silent Anim Trigger", function()
     if DIST_API.triggerSilentAnim then DIST_API.triggerSilentAnim() end
 end)
-
 local CombatTab = NoxenHub:AddTab("Combat", Icons.Sword)
 CombatTab:AddSection("Aim Lock")
 CombatTab:AddToggle("Aim Head (Killer)", SyncSavedToggle("Aim Head (Killer)", "aimHead", false), function(v)
@@ -5131,16 +4917,13 @@ end)
 CombatTab:AddToggle("Show Face Cone", SyncSavedToggle("Show Face Cone", "showFaceCone", false), function(v)
     DIST_API.state.showFaceCone = v
 end)
-
 local SettingsTab = NoxenHub:AddTab("Settings", Icons.Settings)
 SettingsTab:AddSection("Global Config")
-
 local function ApplyFullTheme(col, name, silent)
     Theme.Emerald = col
     SaveVal("theme_name", name)
     SaveVal("theme_rgb", { r = col.R, g = col.G, b = col.B })
     local ti = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-
     for _, t in ipairs(tabs) do
         TweenService:Create(t.Bar, ti, { BackgroundColor3 = col }):Play()
         if t == activeTab then
@@ -5170,12 +4953,10 @@ local function ApplyFullTheme(col, name, silent)
     for _, fn in ipairs(ThemeRefreshers) do
         pcall(fn, ti)
     end
-
     if not silent then
         NoxenHub:Notify("Theme", "Accent color set to " .. tostring(name), 2.2)
     end
 end
-
 local SearchResultsPage = Instance.new("ScrollingFrame")
 SearchResultsPage.Name = "SearchResultsPage"
 SearchResultsPage.Size = UDim2.new(1, -24, 1, -20)
@@ -5198,7 +4979,6 @@ srPad.PaddingRight = UDim.new(0, 4)
 srPad.PaddingTop = UDim.new(0, 2)
 srPad.PaddingBottom = UDim.new(0, 8)
 srPad.Parent = SearchResultsPage
-
 local searchMoved = {}
 local function RestoreGlobalSearch()
     for ch, origParent in pairs(searchMoved) do
@@ -5213,7 +4993,6 @@ local function RestoreGlobalSearch()
         activeTab.Page.Visible = true
     end
 end
-
 for _, t in ipairs(tabs) do
     t.Button.MouseButton1Click:Connect(function()
         if SearchInput.Text ~= "" then
@@ -5223,7 +5002,6 @@ for _, t in ipairs(tabs) do
         end
     end)
 end
-
 SearchInput:GetPropertyChangedSignal("Text"):Connect(function()
     local q = string.lower(SearchInput.Text or "")
     RestoreGlobalSearch()
@@ -5256,7 +5034,6 @@ SearchInput:GetPropertyChangedSignal("Text"):Connect(function()
         end
     end
 end)
-
 SettingsTab:AddColorSwatches("Interface Color", {
     { name = "Emerald", color = Color3.fromRGB(52, 211, 153) },
     { name = "White", color = Color3.fromRGB(255, 255, 255) },
@@ -5267,7 +5044,6 @@ SettingsTab:AddColorSwatches("Interface Color", {
 }, function(col, name)
     ApplyFullTheme(col, name)
 end)
-
 local HubI18nEnToPt = {
     ["Main"] = "Principal",
     ["Combat"] = "Combate",
@@ -5360,7 +5136,6 @@ local HubI18nEnToPt = {
     ["Performance HUD"] = "HUD de Desempenho",
     ["Performance Mode"] = "Modo Performance"
 }
-
 local function ApplyHubLanguage(lang)
     NoxenHub.Language = lang
     SaveVal("lang", lang)
@@ -5384,7 +5159,6 @@ local function ApplyHubLanguage(lang)
         end
     end
 end
-
 NoxenHub.Language = "EN"
 SettingsTab:AddDropdown("Language", { "English", "Português (BR)" }, "English", function(choice)
     local target = (choice == "Português (BR)") and "PT" or "EN"
@@ -5395,7 +5169,6 @@ SettingsTab:AddDropdown("Language", { "English", "Português (BR)" }, "English",
         NoxenHub:Notify("Language", "Language set to English", 2)
     end
 end)
-
 local StatsPill = Instance.new("Frame")
 StatsPill.Name = "NoxenStatsHUD"
 StatsPill.Size = UDim2.new(0, 304, 0, 36)
@@ -5423,7 +5196,6 @@ spS.Transparency = 0.25
 spS.Parent = StatsPill
 StyleCard(StatsPill, spS)
 MakeDraggable(StatsPill, StatsPill)
-
 if RealNoxenLogo then
     local spLogo = Instance.new("ImageLabel")
     spLogo.Size = UDim2.new(0, 18, 0, 18)
@@ -5446,7 +5218,6 @@ else
     spLogoT.ZIndex = 41
     spLogoT.Parent = StatsPill
 end
-
 local spFps = Instance.new("TextLabel")
 spFps.Size = UDim2.new(0, 68, 1, 0)
 spFps.Position = UDim2.new(0, 40, 0, 0)
@@ -5458,7 +5229,6 @@ spFps.TextColor3 = Theme.Text
 spFps.TextXAlignment = Enum.TextXAlignment.Center
 spFps.ZIndex = 41
 spFps.Parent = StatsPill
-
 local spDiv1 = Instance.new("Frame")
 spDiv1.Size = UDim2.new(0, 1, 0, 16)
 spDiv1.Position = UDim2.new(0, 112, 0.5, -8)
@@ -5467,7 +5237,6 @@ spDiv1.BackgroundTransparency = 0.82
 spDiv1.BorderSizePixel = 0
 spDiv1.ZIndex = 41
 spDiv1.Parent = StatsPill
-
 local spPing = Instance.new("TextLabel")
 spPing.Size = UDim2.new(0, 82, 1, 0)
 spPing.Position = UDim2.new(0, 118, 0, 0)
@@ -5479,7 +5248,6 @@ spPing.TextColor3 = Theme.Text
 spPing.TextXAlignment = Enum.TextXAlignment.Center
 spPing.ZIndex = 41
 spPing.Parent = StatsPill
-
 local spDiv2 = Instance.new("Frame")
 spDiv2.Size = UDim2.new(0, 1, 0, 16)
 spDiv2.Position = UDim2.new(0, 206, 0.5, -8)
@@ -5488,7 +5256,6 @@ spDiv2.BackgroundTransparency = 0.82
 spDiv2.BorderSizePixel = 0
 spDiv2.ZIndex = 41
 spDiv2.Parent = StatsPill
-
 local spRegion = Instance.new("TextLabel")
 spRegion.Size = UDim2.new(0, 82, 1, 0)
 spRegion.Position = UDim2.new(0, 212, 0, 0)
@@ -5500,7 +5267,6 @@ spRegion.TextColor3 = Theme.SubText
 spRegion.TextXAlignment = Enum.TextXAlignment.Center
 spRegion.ZIndex = 41
 spRegion.Parent = StatsPill
-
 task.spawn(function()
     local reg = nil
     pcall(function()
@@ -5517,7 +5283,6 @@ task.spawn(function()
     end)
     spRegion.Text = reg or (tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers))
 end)
-
 do
     local frames, acc = 0, 0
     Track(RunService.RenderStepped:Connect(function(dt)
@@ -5537,24 +5302,19 @@ do
         end
     end))
 end
-
 SettingsTab:AddToggle("Performance HUD", false, function(on)
     StatsPill.Visible = on
 end)
-
 SettingsTab:AddKeybind("Panel Keybind", ToggleKey, function(newKey)
     ToggleKey = newKey
     NoxenHub:Notify("Keybind", "Toggle key set to " .. newKey.Name, 2)
 end)
-
 SettingsTab:AddSection("Server")
-
 do
     local perfBackup = {}
     local perfLightBackup = nil
     local perfTerrainBackup = nil
     local perfConn = nil
-
     local function ApplyPerfToObj(obj)
         if perfBackup[obj] then return end
         if obj:IsA("BasePart") then
@@ -5572,7 +5332,6 @@ do
             pcall(function() obj.Enabled = false end)
         end
     end
-
     local function SetPerformanceMode(enabled)
         local Lighting = game:GetService("Lighting")
         local Terrain = workspace:FindFirstChildOfClass("Terrain")
@@ -5661,7 +5420,6 @@ do
             end
         end
     end
-
     SettingsTab:AddToggle("Performance Mode", false, function(on)
         SetPerformanceMode(on)
     end)
@@ -5669,7 +5427,6 @@ do
         SetPerformanceMode(true)
     end
 end
-
 SettingsTab:AddDropdownWithAction("Server Hop", { "Empty", "Random", "Populated" }, "Random", "Join", function(mode)
     task.spawn(function()
         local TeleportService = game:GetService("TeleportService")
@@ -5723,7 +5480,6 @@ SettingsTab:AddDropdownWithAction("Server Hop", { "Empty", "Random", "Populated"
         end
     end)
 end)
-
 SettingsTab:AddButton("Rejoin Current Server", function()
     local TeleportService = game:GetService("TeleportService")
     NoxenHub:Notify("Server", "Rejoining current server...", 2.5)
@@ -5738,7 +5494,6 @@ SettingsTab:AddButton("Rejoin Current Server", function()
         pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
     end
 end)
-
 SettingsTab:AddInputWithAction("Job ID...", "Join", function(jobId)
     local clean = string.gsub(tostring(jobId or ""), "^%s*(.-)%s*$", "%1")
     if clean == "" then
@@ -5751,7 +5506,6 @@ SettingsTab:AddInputWithAction("Job ID...", "Join", function(jobId)
         TeleportService:TeleportToPlaceInstance(game.PlaceId, clean, LocalPlayer)
     end)
 end)
-
 SettingsTab:AddButton("Copy Current Job ID", function()
     local jid = tostring(game.JobId or "")
     if jid == "" then
@@ -5766,13 +5520,10 @@ SettingsTab:AddButton("Copy Current Job ID", function()
         NoxenHub:Notify("Server", "Clipboard not supported by executor", 2.5)
     end
 end)
-
-
 if type(SavedState.theme_rgb) == "table" and SavedState.theme_rgb.r then
     ApplyFullTheme(Color3.new(SavedState.theme_rgb.r, SavedState.theme_rgb.g, SavedState.theme_rgb.b), SavedState.theme_name or "White", true)
 end
 if SavedState.lang == "PT" then
     ApplyHubLanguage("PT")
 end
-
 NoxenHub:Notify("Noxen", "Interface loaded successfully!", 3)
