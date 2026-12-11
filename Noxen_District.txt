@@ -1074,6 +1074,15 @@ local function fireSkillCheckInput(actionBtn)
             pcall(function() c:Fire(fakeInput, false) end)
         end
     end
+    if actionBtn and actionBtn.Parent and actionBtn:IsA("GuiButton") then
+        pcall(function() actionBtn:Activate() end)
+        if typeof(firesignal) == "function" then
+            pcall(firesignal, actionBtn.MouseButton1Down)
+            pcall(firesignal, actionBtn.MouseButton1Up)
+            pcall(firesignal, actionBtn.MouseButton1Click)
+        end
+        return
+    end
     pcall(function()
         if keyName == "MouseButton1" then
             VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 1)
@@ -1087,14 +1096,6 @@ local function fireSkillCheckInput(actionBtn)
             task.delay(0.03, function() pcall(function() VirtualInputManager:SendKeyEvent(false, kc, false, game) end) end)
         end
     end)
-    if actionBtn and actionBtn.Parent then
-        pcall(function()
-            if actionBtn:IsA("GuiButton") then actionBtn:Activate() end
-        end)
-        if typeof(firesignal) == "function" then
-            pcall(firesignal, actionBtn.MouseButton1Down)
-        end
-    end
 end
 local connSkill = RunService.RenderStepped:Connect(function()
     if state.destroyed or (not state.autoSkillCheck and not state.autoTrapSkillCheck) then return end
@@ -1502,6 +1503,8 @@ task.spawn(function()
                 end))
                 table.insert(extraConns, atkBtn.InputEnded:Connect(function() _G._NoxenMobAimSurv = false end))
             end
+            if _G._NoxenMobAimSurv == true and atkBtn == nil then _G._NoxenMobAimSurv = false end
+            if _G._NoxenMobAimKiller == true and survBtn == nil then _G._NoxenMobAimKiller = false end
         end)
         task.wait(1)
     end
@@ -2708,8 +2711,24 @@ OpenPill.MouseButton1Click:Connect(function()
     end
     SetOpen(true)
 end)
+local function ForceCloseHub()
+    pcall(function()
+        if DIST_UNLOAD then DIST_UNLOAD() end
+    end)
+    for _, c in ipairs(Connections) do pcall(function() c:Disconnect() end) end
+    table.clear(Connections)
+    pcall(function() ScreenGui:Destroy() end)
+end
+if getgenv then
+    getgenv()._NoxenForceCloseHub = ForceCloseHub
+end
+Track(UserInputService.InputBegan:Connect(function(inp, gp)
+    if gp or UserInputService:GetFocusedTextBox() then return end
+    if inp.KeyCode == Enum.KeyCode.End then
+        ForceCloseHub()
+    end
+end))
 CloseBtn.MouseButton1Click:Connect(function()
-    if isAnimating then return end
     isAnimating = true
     local tiClose = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
     local tFade = TweenService:Create(Main, tiClose, { GroupTransparency = 1 })
@@ -4731,6 +4750,8 @@ local UNSAFE_ON_LOAD = {
     autoMoonwalk = true,
     antiKnock = true,
     noPickupSlow = true,
+    autoTrapSkillCheck = true,
+    autoSkillCheck = true,
 }
 local function SyncSavedToggle(label, field, defaultVal)
     local v = LoadVal("toggle:" .. label, defaultVal) == true
