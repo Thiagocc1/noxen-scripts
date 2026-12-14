@@ -370,7 +370,7 @@ end
 local function executeParryAction()
     local char = LocalPlayer.Character
     if not char or state.destroyed then return false end
-    if char:GetAttribute("Parrying") == true or char:GetAttribute("Stunned") == true or char:GetAttribute("Knocked") == true or char:GetAttribute("Downed") == true then
+    if char:GetAttribute("Trapped") or char:GetAttribute("IsCarried") or char:GetAttribute("IsHooked") then
         return false
     end
     local bp = LocalPlayer:FindFirstChild("Backpack")
@@ -380,10 +380,24 @@ local function executeParryAction()
         local hum = char:FindFirstChildOfClass("Humanoid")
         if hum then
             pcall(function() hum:EquipTool(dagger) end)
-            task.wait(0.05)
+            task.wait(0.1)
         end
     end
     if state.destroyed or not char.Parent or dagger.Parent ~= char then return false end
+    if activeParryClient and activeParryClient.tool == dagger then
+        if activeParryClient.isParryOnCooldown or activeParryClient.isParryResolving or activeParryClient.isParryLocked then
+            return false
+        end
+        if type(activeParryClient.CanUse) == "function" and not activeParryClient:CanUse() then
+            return false
+        end
+        if type(activeParryClient.Parry) == "function" then
+            task.spawn(function()
+                pcall(function() activeParryClient:Parry() end)
+            end)
+            return true
+        end
+    end
     local itemKey = (KeybindsConfig and typeof(KeybindsConfig.getRaw) == "function" and KeybindsConfig.getRaw("item")) or tostring(LocalPlayer:GetAttribute("kb_item") or "MouseButton2")
     pcall(function()
         if itemKey == "MouseButton1" then
@@ -709,6 +723,11 @@ local connLoop = RunService.Heartbeat:Connect(function()
                     hl.OutlineTransparency = 0.05
                     hl.Parent = espFolder
                     plrHls[plr] = hl
+                end
+                for _, d in ipairs(char:GetChildren()) do
+                    if d:IsA("Highlight") and d ~= hl and d.Enabled then
+                        d.Enabled = false
+                    end
                 end
                 hl.Adornee = char
                 hl.FillColor = col
@@ -1245,10 +1264,10 @@ local lastParryAttempt = 0
 local function triggerParryWithThrottle()
     if not state.autoParry or not LocalPlayer.Character then return end
     local char = LocalPlayer.Character
-    if char:GetAttribute("Parrying") == true or char:GetAttribute("Stunned") == true or char:GetAttribute("Knocked") == true or char:GetAttribute("Downed") == true then
+    if char:GetAttribute("Trapped") or char:GetAttribute("IsCarried") or char:GetAttribute("IsHooked") then
         return
     end
-    if activeParryClient and (activeParryClient.onCooldown == true or activeParryClient.isParrying == true) then
+    if activeParryClient and (activeParryClient.isParryOnCooldown or activeParryClient.isParryResolving or activeParryClient.isParryLocked) then
         return
     end
     local eq = tostring(LocalPlayer:GetAttribute("EquippedItem") or ""):lower()
