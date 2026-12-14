@@ -232,13 +232,17 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
         if state.autoMoonwalk then
             local hum = char:FindFirstChildOfClass("Humanoid")
             local lhrp = char:FindFirstChild("HumanoidRootPart")
-            if hum and lhrp then
+            local killerLocked = isKillerPlayer(LocalPlayer, char) and hum and hum.WalkSpeed <= 2
+            if hum and lhrp and not killerLocked then
                 local md = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
                 if md.Magnitude > 0.05 then
                     hum.AutoRotate = false
                     moonwalkLocked = true
                     lhrp.CFrame = CFrame.lookAt(lhrp.Position, lhrp.Position - md.Unit)
                 end
+            elseif killerLocked and moonwalkLocked then
+                moonwalkLocked = false
+                hum.AutoRotate = true
             end
         elseif moonwalkLocked then
             moonwalkLocked = false
@@ -248,12 +252,12 @@ table.insert(extraConns, RunService.RenderStepped:Connect(function()
         if state.noPickupSlow and isKillerPlayer(LocalPlayer, char) then
             local lhrp = char:FindFirstChild("HumanoidRootPart")
             local hum = char:FindFirstChildOfClass("Humanoid")
-            if lhrp and hum and hum.WalkSpeed < 12 then
+            if lhrp and hum and hum.WalkSpeed > 1 and hum.WalkSpeed < 12 then
                 for _, plr in ipairs(Players:GetPlayers()) do
                     if plr ~= LocalPlayer and plr.Character then
                         local phrp = plr.Character:FindFirstChild("HumanoidRootPart")
                         if phrp and (phrp.Position - lhrp.Position).Magnitude <= 10 then
-                            if plr.Character:GetAttribute("IsCarried") == true or plr.Character:GetAttribute("Knocked") == true then
+                            if plr.Character:GetAttribute("IsCarried") == true then
                                 hum.WalkSpeed = tonumber(char:GetAttribute("Speed")) or 17
                                 break
                             end
@@ -365,7 +369,10 @@ local function isKillerFacingPlayer(killerRoot, myRoot)
 end
 local function executeParryAction()
     local char = LocalPlayer.Character
-    if not char then return false end
+    if not char or state.destroyed then return false end
+    if char:GetAttribute("Parrying") == true or char:GetAttribute("Stunned") == true or char:GetAttribute("Knocked") == true or char:GetAttribute("Downed") == true then
+        return false
+    end
     local bp = LocalPlayer:FindFirstChild("Backpack")
     local dagger = char:FindFirstChild("Parrying Dagger") or (bp and bp:FindFirstChild("Parrying Dagger"))
     if not dagger then return false end
@@ -376,6 +383,7 @@ local function executeParryAction()
             task.wait(0.05)
         end
     end
+    if state.destroyed or not char.Parent or dagger.Parent ~= char then return false end
     local itemKey = (KeybindsConfig and typeof(KeybindsConfig.getRaw) == "function" and KeybindsConfig.getRaw("item")) or tostring(LocalPlayer:GetAttribute("kb_item") or "MouseButton2")
     pcall(function()
         if itemKey == "MouseButton1" then
@@ -684,10 +692,10 @@ local connLoop = RunService.Heartbeat:Connect(function()
         if plr ~= LocalPlayer then
             local char = plr.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head") or char.PrimaryPart)
             local head = char and char:FindFirstChild("Head")
             local isK = char and isKillerPlayer(plr, char)
-            local show = char and hum and hum.Health > 0 and root and ((isK and state.showKiller) or (not isK and state.showSurvivors))
+            local show = char and char.Parent and hum and hum.Health > 0 and ((isK and state.showKiller) or (not isK and state.showSurvivors))
             if not show then
                 clearPlayerVisuals(plr)
             else
@@ -762,18 +770,26 @@ local connLoop = RunService.Heartbeat:Connect(function()
                 else
                     local hl = genHls[gen]
                     if not hl or hl.Parent ~= espFolder then
-                        if hl then pcall(function() hl:Destroy() end) end
-                        hl = Instance.new("Highlight")
-                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        hl.FillTransparency = 0.65
-                        hl.OutlineTransparency = 0.1
-                        hl.Parent = espFolder
-                        genHls[gen] = hl
+                        local activeHls = 0
+                        for _, c in ipairs(espFolder:GetChildren()) do
+                            if c:IsA("Highlight") then activeHls = activeHls + 1 end
+                        end
+                        if activeHls < 28 then
+                            if hl then pcall(function() hl:Destroy() end) end
+                            hl = Instance.new("Highlight")
+                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                            hl.FillTransparency = 0.65
+                            hl.OutlineTransparency = 0.1
+                            hl.Parent = espFolder
+                            genHls[gen] = hl
+                        end
                     end
-                    hl.Adornee = gen
-                    hl.FillColor = col
-                    hl.OutlineColor = col
-                    hl.Enabled = true
+                    if hl then
+                        hl.Adornee = gen
+                        hl.FillColor = col
+                        hl.OutlineColor = col
+                        hl.Enabled = true
+                    end
                 end
                 if state.showGenProg then
                     local bg = genTags[gen]
@@ -1229,6 +1245,12 @@ local lastParryAttempt = 0
 local function triggerParryWithThrottle()
     if not state.autoParry or not LocalPlayer.Character then return end
     local char = LocalPlayer.Character
+    if char:GetAttribute("Parrying") == true or char:GetAttribute("Stunned") == true or char:GetAttribute("Knocked") == true or char:GetAttribute("Downed") == true then
+        return
+    end
+    if activeParryClient and (activeParryClient.onCooldown == true or activeParryClient.isParrying == true) then
+        return
+    end
     local eq = tostring(LocalPlayer:GetAttribute("EquippedItem") or ""):lower()
     local tool = char:FindFirstChildOfClass("Tool")
     local tn = tool and tool.Name:lower() or ""
