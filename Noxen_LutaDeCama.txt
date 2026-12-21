@@ -171,11 +171,13 @@ local function GetResponsiveScale()
     return math.clamp(math.min(1, sx, sy), 0.52, 1)
 end
 local isAnimating = false
+local ClampOpenPillPosition = nil
 local function ApplyResponsiveScale()
     local sc = GetResponsiveScale()
     if Main.Visible and not isAnimating then
         MainScale.Scale = sc
     end
+    if ClampOpenPillPosition then ClampOpenPillPosition() end
 end
 local function BindViewportResponsive()
     local cam = workspace.CurrentCamera
@@ -737,6 +739,40 @@ if RealNoxenLogo then
     pImg.ScaleType = Enum.ScaleType.Fit
     pImg.Parent = OpenPill
 end
+local function NoxViewportSize()
+    local cam = workspace.CurrentCamera
+    return (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+end
+ClampOpenPillPosition = function()
+    local vp = NoxViewportSize()
+    local half = OpenPill.AbsoluteSize.X * 0.5
+    if half <= 0 then half = 24 end
+    local pos = OpenPill.Position
+    local x = pos.X.Scale * vp.X + pos.X.Offset
+    local y = pos.Y.Scale * vp.Y + pos.Y.Offset
+    x = math.clamp(x, half + 8, math.max(half + 8, vp.X - half - 8))
+    y = math.clamp(y, half + 8, math.max(half + 8, vp.Y - half - 8))
+    OpenPill.Position = UDim2.new(0, x, 0, y)
+    return x, y, vp
+end
+local function RestoreOpenPillPosition()
+    local vp = NoxViewportSize()
+    local x, y = 42, vp.Y * 0.5
+    local saved = LoadVal("openPillPosV2", nil)
+    if type(saved) == "table" and tonumber(saved.x) and tonumber(saved.y) then
+        x = tonumber(saved.x) * vp.X
+        y = tonumber(saved.y) * vp.Y
+    end
+    local half = 24
+    x = math.clamp(x, half + 8, math.max(half + 8, vp.X - half - 8))
+    y = math.clamp(y, half + 8, math.max(half + 8, vp.Y - half - 8))
+    OpenPill.Position = UDim2.new(0, x, 0, y)
+end
+local function SaveOpenPillPosition()
+    local x, y, vp = ClampOpenPillPosition()
+    SaveVal("openPillPosV2", { x = x / math.max(1, vp.X), y = y / math.max(1, vp.Y) })
+end
+RestoreOpenPillPosition()
 local pillDragged = false
 do
     local dragging, dragStart, startPos
@@ -752,12 +788,20 @@ do
         if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
             local delta = inp.Position - dragStart
             if delta.Magnitude > 5 then pillDragged = true end
-            OpenPill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            local vp = NoxViewportSize()
+            local half = OpenPill.AbsoluteSize.X * 0.5
+            if half <= 0 then half = 24 end
+            local sx = startPos.X.Scale * vp.X + startPos.X.Offset
+            local sy = startPos.Y.Scale * vp.Y + startPos.Y.Offset
+            local x = math.clamp(sx + delta.X, half + 8, math.max(half + 8, vp.X - half - 8))
+            local y = math.clamp(sy + delta.Y, half + 8, math.max(half + 8, vp.Y - half - 8))
+            OpenPill.Position = UDim2.new(0, x, 0, y)
         end
     end))
     Track(UserInputService.InputEnded:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
             dragging = false
+            if pillDragged then SaveOpenPillPosition() end
         end
     end))
 end
@@ -788,6 +832,7 @@ local function SetOpen(state)
         TweenService:Create(MainScale, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.9 }):Play()
         task.delay(0.22, function()
             Main.Visible = false
+            ClampOpenPillPosition()
             OpenPill.Visible = true
             OpenPillScale.Scale = 0.75
             TweenService:Create(OpenPillScale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
@@ -2860,6 +2905,8 @@ local LDC = (function()
         killAura = false, auraRange = 14, auraCps = 10, auraWeapon = "All",
         auraPlayers = true, auraBots = true, auraSkipTeam = true,
         bedNuker = false, nukeRange = 14, nukeDelayTenths = 2, nukeDelay = 0.2, nukeSkipOwn = true, autoProtectBed = false,
+        autoBridge = false, bridgeCps = 6,
+        spiderWalk = false, spiderSpeedTenths = 20,
         espPlayers = false, espNames = false, espTeamColor = false, espHealth = false, espLines = false, espBeds = false, espDrops = false, espBases = false,
         playerColor = Color3.fromRGB(255, 70, 80),
         botColor = Color3.fromRGB(65, 165, 255),
@@ -2900,6 +2947,8 @@ local LDC = (function()
     pcall(function() Damage = require(RS.Shared.Damage) end)
     local Config = nil
     pcall(function() Config = require(RS.Shared.Config) end)
+    local Avatar = nil
+    pcall(function() Avatar = require(RS.Shared.Avatar) end)
     local CharCtrl = nil
     pcall(function() CharCtrl = require(LocalPlayer.PlayerScripts.Client.Controllers.CharacterController) end)
 
@@ -2927,10 +2976,11 @@ local LDC = (function()
         return true
     end
     local function meleeReachLimit()
-        local limit = 4.8
+        local limit = 9.75
         pcall(function()
             local reach = Config and Config.combat and tonumber(Config.combat.reach)
-            if reach and reach > 0 then limit = reach + 0.25 end
+            local leniency = Config and Config.combat and tonumber(Config.combat.reachLeniency)
+            if reach and reach > 0 then limit = reach + math.min(leniency or 0.75, 0.75) end
         end)
         return limit
     end
@@ -3047,6 +3097,14 @@ local LDC = (function()
         return true
     end
     local auraAcc = 0
+    local lastAuraHit = setmetatable({}, { __mode = "k" })
+    local AURA_HIT_DELAY = 0.68
+    local function spawnProtected(model)
+        local now = WS:GetServerTimeNow() + LocalPlayer:GetNetworkPing() / 2
+        local holder = Players:GetPlayerFromCharacter(model) or model
+        local untilT = holder and holder:GetAttribute("SpawnProtectedUntil")
+        return type(untilT) == "number" and now < untilT
+    end
     function API.setKillAura(on)
         S.killAura = on == true
         if not S.killAura then auraAcc = 0 end
@@ -3057,18 +3115,22 @@ local LDC = (function()
             return
         end
         auraAcc = auraAcc + dt
-        local safeCps = math.clamp(tonumber(S.auraCps) or 3, 1, 3)
+        local safeCps = math.clamp(tonumber(S.auraCps) or 5, 1, 6)
         if auraAcc < 1 / safeCps then return end
         auraAcc = 0
         if not canAct() then return end
         if not heldMatchesWeapon(S.auraWeapon) then return end
         local mr = myRoot()
         if not mr then return end
+        local now = os.clock()
         local best, bestD
-        local effectiveRange = math.min(tonumber(S.auraRange) or 14, meleeReachLimit())
+        local effectiveRange = math.min(tonumber(S.auraRange) or 9, meleeReachLimit())
         for _, t in ipairs(listEnemies(S.auraPlayers, S.auraBots, S.auraSkipTeam)) do
             local d = (t.root.Position - mr.Position).Magnitude
-            if d <= effectiveRange and (not bestD or d < bestD) then best, bestD = t, d end
+            local lastHit = lastAuraHit[t.model] or -999
+            if d <= effectiveRange and now - lastHit >= AURA_HIT_DELAY and not spawnProtected(t.model) and (not bestD or d < bestD) then
+                best, bestD = t, d
+            end
         end
         if not best then return end
         local origin = eyePosOf(mr)
@@ -3077,18 +3139,26 @@ local LDC = (function()
         local dist = dir.Magnitude
         if dist < 0.01 then return end
         local unit = dir.Unit
-        -- Extend attack origin within server's maxEyeOffset (1.5 studs) to maximize accepted reach
         if dist > 4 then
-            origin = origin + unit * math.min(1.35, dist - 2)
+            local maxEyeOffset = 0.75
+            if Config and Config.combat then
+                maxEyeOffset = math.min(tonumber(Config.combat.maxEyeOffset) or 0.75, 0.75)
+            end
+            origin = origin + unit * math.min(maxEyeOffset, dist - 2)
         end
         local aimCF = CFrame.lookAt(origin, origin + unit)
         local sprintHit = false
+        if CharCtrl and type(CharCtrl.syncSprint) == "function" then pcall(CharCtrl.syncSprint) end
         if CharCtrl and type(CharCtrl.sprintCounts) == "function" then
             local ok, sc = pcall(CharCtrl.sprintCounts)
             if ok and sc then sprintHit = true end
         end
+        if not sprintHit and State and type(State.held) == "function" then
+            local ok, _, heldDef = pcall(State.held)
+            if ok and type(heldDef) == "table" and (tonumber(heldDef.knockback) or 0) > 0 then sprintHit = true end
+        end
+        lastAuraHit[best.model] = now
         fire("Attack", aimCF, WS:GetServerTimeNow(), sprintHit)
-        fire("Swing", true)
     end))
 
     -- ---------------- Bed Nuker ----------------
@@ -3515,6 +3585,52 @@ local LDC = (function()
     local ActionCtrl = nil
     pcall(function() ActionCtrl = require(LocalPlayer.PlayerScripts.Client.Controllers.ActionController) end)
 
+    -- Auto Bridge: uses the game's own validated autoPlace path.
+    local bridgeAcc = 0
+    local function bridgeMoveDirection()
+        if CharCtrl and type(CharCtrl.moveDirection) == "function" then
+            local ok, v = pcall(CharCtrl.moveDirection)
+            if ok and typeof(v) == "Vector3" and v.Magnitude > 0.15 then return v end
+        end
+        local h = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if h and h.MoveDirection.Magnitude > 0.15 then return h.MoveDirection end
+        return nil
+    end
+    local function bridgeDirections(move)
+        local ax, az = math.abs(move.X), math.abs(move.Z)
+        local dirs = {}
+        if ax > 0.2 then dirs[#dirs + 1] = Vector3.new(move.X > 0 and 1 or -1, 0, 0) end
+        if az > 0.2 then dirs[#dirs + 1] = Vector3.new(0, 0, move.Z > 0 and 1 or -1) end
+        if #dirs == 2 and az > ax then dirs[1], dirs[2] = dirs[2], dirs[1] end
+        return dirs
+    end
+    function API.setAutoBridge(on)
+        S.autoBridge = on == true
+        bridgeAcc = 0
+    end
+    keep(RunService.Heartbeat:Connect(function(dt)
+        if S.destroyed or not S.autoBridge then
+            bridgeAcc = 0
+            return
+        end
+        bridgeAcc = bridgeAcc + dt
+        local cps = math.clamp(tonumber(S.bridgeCps) or 6, 2, 12)
+        if bridgeAcc < 1 / cps then return end
+        bridgeAcc = 0
+        if not canAct() or not heldMatchesWeapon("Blocks") then return end
+        if not ActionCtrl or type(ActionCtrl.autoPlace) ~= "function" then return end
+        local mr = myRoot()
+        local move = bridgeMoveDirection()
+        if not mr or not move then return end
+        local feetOffset = Avatar and tonumber(Avatar.ROOT_TO_FEET) or 3
+        local feetCell = toCell(mr.Position - Vector3.new(0, feetOffset + 0.1, 0))
+        for _, dir in ipairs(bridgeDirections(move)) do
+            for _, dy in ipairs({ 0, -1 }) do
+                if ActionCtrl.autoPlace(feetCell + dir + Vector3.new(0, dy, 0), dir) then return end
+            end
+        end
+    end))
+
     local origPhysicsStep, origKnockback, origAimDirection = nil, nil, nil
     local physicsStepHooked, knockbackHooked, aimHooked = false, false, false
     local function hookfunctionCompatible()
@@ -3575,12 +3691,12 @@ local LDC = (function()
         if not PlayerPhysics or type(PlayerPhysics.step) ~= "function" then return false end
         origPhysicsStep = installHook(PlayerPhysics.step, function(state, world, input, effects)
             if type(origPhysicsStep) ~= "function" then return end
-            if S.destroyed or type(state) ~= "table" or not (S.alwaysSprint or S.speedBoost or S.antiVoid) then
+            if S.destroyed or type(state) ~= "table" or not (S.alwaysSprint or S.speedBoost or S.antiVoid or S.spiderWalk) then
                 return origPhysicsStep(state, world, input, effects)
             end
 
             local curMatch = false
-            local moving, sneaking, usingItem = false, false, false
+            local moving, sneaking, usingItem, forwardInput = false, false, false, 0
             pcall(function()
                 curMatch = inMatch()
                 if S.antiVoid and curMatch and state.onGround and type(state.y) == "number"
@@ -3591,6 +3707,7 @@ local LDC = (function()
                 local fwd = (type(input) == "table" and tonumber(input.forward)) or 0
                 local str = (type(input) == "table" and tonumber(input.strafe)) or 0
                 moving = (math.abs(fwd) > 0.01 or math.abs(str) > 0.01)
+                forwardInput = fwd
                 sneaking = (type(input) == "table" and input.sneak == true)
                 usingItem = (type(input) == "table" and input.using == true)
                 local wasBelowForward = (fwd < 0.8)
@@ -3625,6 +3742,18 @@ local LDC = (function()
                         state.y = triggerY
                         if (tonumber(state.vy) or 0) < 0 then state.vy = 0 end
                         state.onGround = true
+                    end
+                end
+                if S.spiderWalk and curMatch and canAct() and moving and not usingItem
+                    and state.inWater ~= true and state.collidedHorizontally == true
+                    and type(state.vy) == "number" then
+                    local climb = math.clamp(tonumber(S.spiderSpeedTenths) or 20, 10, 40) / 200
+                    if sneaking then
+                        state.vy = math.min(state.vy, -climb * 0.75)
+                    elseif forwardInput > 0.05 or (type(input) == "table" and input.jump == true) then
+                        state.vy = math.max(state.vy, climb)
+                    else
+                        state.vy = math.max(state.vy, 0)
                     end
                 end
             end)
@@ -4245,6 +4374,8 @@ local LDC = (function()
         S.killAura = false
         auraAcc = 0
         S.bedNuker = false
+        S.autoBridge = false
+        bridgeAcc = 0
         S.alwaysSprint = false
         S.speedBoost = false
         S.antiVoid = false
@@ -4287,7 +4418,7 @@ LDC_UNLOAD = LDC.unload
 local UNSAFE_ON_LOAD = {
     killAura = true, bedNuker = true, antiKb = true, autoBlock = true,
     bowAimbot = true, silentAim = true, autoProtectBed = true,
-    alwaysSprint = true, speedBoost = true, antiVoid = true,
+    alwaysSprint = true, speedBoost = true, antiVoid = true, autoBridge = true, spiderWalk = true,
     spectate = true, thirdPerson = true, autoBuy = true
 }
 local function SyncSavedToggle(label, field, defaultVal)
@@ -4337,10 +4468,10 @@ LDC.state.auraWeapon = savedWeapon
 CombatTab:AddDropdown("Aura Weapon", { "All", "Swords", "Axes", "Sticks", "Blocks" }, savedWeapon, function(choice)
     LDC.state.auraWeapon = choice
 end)
-CombatTab:AddSlider("Aura Range", 6, 20, SyncSavedSlider("Aura Range", "auraRange", 14), function(v)
+CombatTab:AddSlider("Aura Range", 6, 10, SyncSavedSlider("Aura Range", "auraRange", 9), function(v)
     LDC.state.auraRange = v
 end)
-CombatTab:AddSlider("Aura CPS", 1, 15, SyncSavedSlider("Aura CPS", "auraCps", 10), function(v)
+CombatTab:AddSlider("Aura CPS", 1, 6, SyncSavedSlider("Aura CPS", "auraCps", 5), function(v)
     LDC.state.auraCps = v
 end)
 CombatTab:AddCheckbox("Target Players", SyncSavedCheck("Target Players", "auraPlayers", true), function(v)
@@ -4424,6 +4555,18 @@ UtilityTab:AddToggle("Always Sprint", SyncSavedToggle("Always Sprint", "alwaysSp
 end)
 UtilityTab:AddToggle("Speed Boost", SyncSavedToggle("Speed Boost", "speedBoost", false), function(v)
     LDC.setPhysicsFlag("speedBoost", v)
+end)
+UtilityTab:AddToggle("Spider Walk", SyncSavedToggle("Spider Walk", "spiderWalk", false), function(v)
+    LDC.setPhysicsFlag("spiderWalk", v)
+end)
+UtilityTab:AddSlider("Spider Speed (x0.1)", 10, 40, SyncSavedSlider("Spider Speed (x0.1)", "spiderSpeedTenths", 20), function(v)
+    LDC.state.spiderSpeedTenths = v
+end)
+UtilityTab:AddToggleWithKeybind("Auto Bridge", SyncSavedToggle("Auto Bridge", "autoBridge", false), Enum.KeyCode.B, function(v)
+    LDC.setAutoBridge(v)
+end)
+UtilityTab:AddSlider("Bridge CPS", 2, 12, SyncSavedSlider("Bridge CPS", "bridgeCps", 6), function(v)
+    LDC.state.bridgeCps = v
 end)
 UtilityTab:AddSlider("Speed Multiplier (x0.1)", 10, 15, math.min(15, SyncSavedSlider("Speed Multiplier (x0.1)", "speedTenths", 13)), function(v)
     LDC.state.speedTenths = math.min(15, v)
@@ -4776,6 +4919,10 @@ local HubI18nEnToPt = {
     ["Custom FOV"] = "FOV Personalizado",
     ["Camera FOV"] = "Campo de Visão (FOV)",
     ["Speed Boost"] = "Aumentar Velocidade",
+    ["Spider Walk"] = "Andar na Parede",
+    ["Spider Speed (x0.1)"] = "Velocidade Spider (x0.1)",
+    ["Auto Bridge"] = "Auto Bridge",
+    ["Bridge CPS"] = "CPS da Ponte",
     ["Speed Multiplier (x0.1)"] = "Multiplicador de Velocidade (x0.1)",
     ["BED NUKER"] = "QUEBRAR CAMA",
     ["Bed Nuker"] = "Bed Nuker",
