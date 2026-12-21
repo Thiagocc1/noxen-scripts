@@ -1,5 +1,13 @@
 if not game:IsLoaded() then game.Loaded:Wait() end
-if getgenv and getgenv()._NoxenLDCUnload then pcall(getgenv()._NoxenLDCUnload) end
+local SharedEnv = _G
+pcall(function()
+    if type(getgenv) == "function" then
+        SharedEnv = getgenv()
+    elseif type(shared) == "table" then
+        SharedEnv = shared
+    end
+end)
+if SharedEnv._NoxenLDCUnload then pcall(SharedEnv._NoxenLDCUnload) end
 local LDC_UNLOAD
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -7,7 +15,14 @@ local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local LocalPlayer = Players.LocalPlayer
-local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
+local GuiParent = nil
+pcall(function()
+    local hui = gethui and gethui()
+    if typeof(hui) == "Instance" then GuiParent = hui end
+end)
+GuiParent = GuiParent or game:GetService("CoreGui")
+if not GuiParent and LocalPlayer then GuiParent = LocalPlayer:WaitForChild("PlayerGui", 5) end
+if not GuiParent then return end
 local OLD = GuiParent:FindFirstChild("NoxenHubUI")
 if OLD then OLD:Destroy() end
 local Theme = {
@@ -143,7 +158,7 @@ Main.BackgroundColor3 = Theme.Bg
 Main.BackgroundTransparency = 0.04
 Main.GroupTransparency = 1
 Main.BorderSizePixel = 0
-Main.Active = true
+Main.Active = false
 Main.Parent = ScreenGui
 local MainScale = Instance.new("UIScale")
 MainScale.Scale = 0.92
@@ -691,7 +706,7 @@ end))
 local OpenPill = Instance.new("TextButton")
 OpenPill.Size = UDim2.new(0, 48, 0, 48)
 OpenPill.AnchorPoint = Vector2.new(0.5, 0.5)
-OpenPill.Position = UDim2.new(0, 42, 0.5, 0)
+OpenPill.Position = UDim2.new(1, -60, 0, 80)
 OpenPill.BackgroundColor3 = Theme.Bg
 OpenPill.Text = RealNoxenLogo and "" or "N"
 OpenPill.Font = Enum.Font.GothamBlack
@@ -796,9 +811,7 @@ local function ForceCloseHub()
     table.clear(Connections)
     pcall(function() ScreenGui:Destroy() end)
 end
-if getgenv then
-    getgenv()._NoxenForceCloseHub = ForceCloseHub
-end
+SharedEnv._NoxenForceCloseHub = ForceCloseHub
 Track(UserInputService.InputBegan:Connect(function(inp, gp)
     if gp or UserInputService:GetFocusedTextBox() then return end
     if inp.KeyCode == Enum.KeyCode.End then
@@ -2822,7 +2835,13 @@ function NoxenHub:AddTab(name, iconId)
     end
     return tabObj
 end
-AnimateOpen()
+if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+    isUiOpen = false
+    Main.Visible = false
+    OpenPill.Visible = true
+else
+    AnimateOpen()
+end
 -- ===================== Luta de Cama feature core =====================
 -- Evidence (live inspection of placeId 88731063470782):
 --   Remotes (ReplicatedStorage.Remotes, RemoteEvent):
@@ -2857,6 +2876,21 @@ local LDC = (function()
     local API = { state = S }
     local conns = {}
     local function keep(c) conns[#conns + 1] = c return c end
+    local manualBreakInput = false
+    keep(UserInputService.InputBegan:Connect(function(inp, gp)
+        if gp or UserInputService:GetFocusedTextBox() then return end
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            manualBreakInput = true
+        end
+    end))
+    keep(UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            manualBreakInput = false
+        end
+    end))
+    keep(UserInputService.WindowFocusReleased:Connect(function()
+        manualBreakInput = false
+    end))
 
     local State = nil
     pcall(function() State = require(LocalPlayer.PlayerScripts:WaitForChild("Client", 5):WaitForChild("State", 5)) end)
@@ -2864,6 +2898,8 @@ local LDC = (function()
     pcall(function() Grid = require(RS.Shared.Grid) end)
     local Damage = nil
     pcall(function() Damage = require(RS.Shared.Damage) end)
+    local Config = nil
+    pcall(function() Config = require(RS.Shared.Config) end)
     local CharCtrl = nil
     pcall(function() CharCtrl = require(LocalPlayer.PlayerScripts.Client.Controllers.CharacterController) end)
 
@@ -2890,6 +2926,14 @@ local LDC = (function()
         if ok then return r and true or false end
         return true
     end
+    local function meleeReachLimit()
+        local limit = 4.8
+        pcall(function()
+            local reach = Config and Config.combat and tonumber(Config.combat.reach)
+            if reach and reach > 0 then limit = reach + 0.25 end
+        end)
+        return limit
+    end
 
     local function rootOf(model)
         if not model then return nil end
@@ -2900,6 +2944,26 @@ local LDC = (function()
         local h = model:FindFirstChildOfClass("Humanoid")
         if h then return h.Health > 0 end
         return true
+    end
+
+    local function canAct()
+        local mr = myRoot()
+        if not mr or not alive(LocalPlayer.Character) or isUiOpen then return false end
+        if State then
+            if type(State.playing) == "function" then
+                local ok, r = pcall(State.playing)
+                if ok and not r then return false end
+            end
+            if type(State.menuOpen) == "function" then
+                local ok, r = pcall(State.menuOpen)
+                if ok and r then return false end
+            end
+            if type(State.starting) == "function" then
+                local ok, r = pcall(State.starting)
+                if ok and r then return false end
+            end
+        end
+        return inMatch()
     end
 
     -- INFERRED: team identity is exposed through one of these attributes. Falls back to "unknown" (treated as enemy).
@@ -2961,10 +3025,11 @@ local LDC = (function()
         return root.Position + Vector3.new(0, sneaking and 1.1 or 1.5, 0)
     end
     local function heldMatchesWeapon(mode)
-        if not mode or mode == "All" or mode == "Todas" then return true end
         if not State or type(State.held) ~= "function" then return true end
         local ok, id, def = pcall(State.held)
         if not ok then return true end
+        if id == nil then return false end
+        if not mode or mode == "All" or mode == "Todas" then return true end
         local lid = tostring(id or ""):lower()
         local kind = (type(def) == "table" and tostring(def.kind or def.category or ""):lower()) or ""
         if mode == "Swords" or mode == "Apenas Espadas" then
@@ -2982,19 +3047,28 @@ local LDC = (function()
         return true
     end
     local auraAcc = 0
+    function API.setKillAura(on)
+        S.killAura = on == true
+        if not S.killAura then auraAcc = 0 end
+    end
     keep(RunService.Heartbeat:Connect(function(dt)
-        if S.destroyed or not S.killAura then return end
+        if S.destroyed or not S.killAura then
+            auraAcc = 0
+            return
+        end
         auraAcc = auraAcc + dt
-        if auraAcc < 1 / math.max(1, S.auraCps) then return end
+        local safeCps = math.clamp(tonumber(S.auraCps) or 3, 1, 3)
+        if auraAcc < 1 / safeCps then return end
         auraAcc = 0
-        if not inMatch() then return end
+        if not canAct() then return end
         if not heldMatchesWeapon(S.auraWeapon) then return end
         local mr = myRoot()
         if not mr then return end
         local best, bestD
+        local effectiveRange = math.min(tonumber(S.auraRange) or 14, meleeReachLimit())
         for _, t in ipairs(listEnemies(S.auraPlayers, S.auraBots, S.auraSkipTeam)) do
             local d = (t.root.Position - mr.Position).Magnitude
-            if d <= S.auraRange and (not bestD or d < bestD) then best, bestD = t, d end
+            if d <= effectiveRange and (not bestD or d < bestD) then best, bestD = t, d end
         end
         if not best then return end
         local origin = eyePosOf(mr)
@@ -3053,15 +3127,26 @@ local LDC = (function()
         local bn = bed.Name:lower()
         return bn == ("bed_" .. tl) or bn:find(tl, 1, true) ~= nil
     end
-    local function breakCell(inst)
-        local cell = toCell(pivotPos(inst))
+    function API.setBedNuker(on)
+        S.bedNuker = on == true
+    end
+    local function breakCell(inst, mr)
+        if not inst or not inst.Parent or not mr or manualBreakInput or not canAct() then return end
+        local pos = pivotPos(inst)
+        local maxRange = math.min(tonumber(S.nukeRange) or 14, meleeReachLimit() + 0.5)
+        if (pos - mr.Position).Magnitude > maxRange then return end
+        local cell = toCell(pos)
         fire("BreakStart", cell)
         local t0 = os.clock()
-        while S.bedNuker and not S.destroyed and inst.Parent and os.clock() - t0 < S.nukeDelay do
+        local waitTime = math.max(0.75, tonumber(S.nukeDelay) or 0.75)
+        while S.bedNuker and not S.destroyed and inst.Parent and os.clock() - t0 < waitTime and not manualBreakInput and canAct() do
+            if (pos - mr.Position).Magnitude > maxRange then break end
             fire("Swing", true)
-            task.wait(0.25)
+            task.wait(0.35)
         end
-        if S.bedNuker and not S.destroyed and inst.Parent then fire("BreakBlock", cell) end
+        local ok = S.bedNuker and not S.destroyed and inst.Parent and not manualBreakInput and canAct()
+            and (pos - mr.Position).Magnitude <= maxRange
+        if ok then fire("BreakBlock", cell) end
     end
     local function findCoverBlock(bedPart, myPos)
         local worlds = WS:FindFirstChild("Worlds")
@@ -3093,7 +3178,7 @@ local LDC = (function()
     task.spawn(function()
         while not S.destroyed do
             task.wait(0.15)
-            if S.bedNuker and inMatch() then
+            if S.bedNuker and inMatch() and not manualBreakInput then
                 local mr = myRoot()
                 if mr then
                     local beds = collectBeds()
@@ -3102,15 +3187,15 @@ local LDC = (function()
                         if not isOwnBed(b) then
                             for _, p in ipairs(bedParts(b)) do
                                 local d = (p.Position - mr.Position).Magnitude
-                                if d <= S.nukeRange and (not td or d < td) then tbed, tpart, td = b, p, d end
+                                if d <= math.min(tonumber(S.nukeRange) or 14, meleeReachLimit() + 0.5) and (not td or d < td) then tbed, tpart, td = b, p, d end
                             end
                         end
                     end
                     if tpart then
-                        breakCell(tpart)
-                        if S.bedNuker and not S.destroyed and tbed and tbed.Parent then
+                        breakCell(tpart, mr)
+                        if S.bedNuker and not S.destroyed and tbed and tbed.Parent and canAct() then
                             local cover = findCoverBlock(tpart, mr.Position)
-                            if cover then breakCell(cover) end
+                            if cover then breakCell(cover, mr) end
                         end
                     end
                 end
@@ -3427,8 +3512,37 @@ local LDC = (function()
     -- Always Sprint + Speed Boost + Anti Void + Anti-Knockback (hooks on frozen PlayerPhysics)
     local PlayerPhysics = nil
     pcall(function() PlayerPhysics = require(RS.Shared.PlayerPhysics) end)
-    local origPhysicsStep = nil
-    local origKnockback = nil
+    local ActionCtrl = nil
+    pcall(function() ActionCtrl = require(LocalPlayer.PlayerScripts.Client.Controllers.ActionController) end)
+
+    local origPhysicsStep, origKnockback, origAimDirection = nil, nil, nil
+    local physicsStepHooked, knockbackHooked, aimHooked = false, false, false
+    local function hookfunctionCompatible()
+        if type(hookfunction) ~= "function" then return false end
+        local ok = false
+        pcall(function()
+            local function noxenOld() return 1 end
+            local function noxenNew() return 2 end
+            local old = hookfunction(noxenOld, noxenNew)
+            ok = (type(old) == "function" and old() == 1 and noxenOld() == 2)
+            if type(restorefunction) == "function" then pcall(restorefunction, noxenOld) end
+        end)
+        return ok
+    end
+    local HOOKS_OK = hookfunctionCompatible()
+    local function installHook(target, replacement)
+        if not HOOKS_OK or type(target) ~= "function" then return nil end
+        local ok, old = pcall(hookfunction, target, replacement)
+        if ok and type(old) == "function" then return old end
+        if type(restorefunction) == "function" then pcall(restorefunction, target) end
+        return nil
+    end
+    local function restoreHook(target)
+        if type(target) == "function" and type(restorefunction) == "function" then
+            pcall(restorefunction, target)
+        end
+    end
+
     local voidFloor = (PlayerPhysics and type(PlayerPhysics.VOID_FLOOR) == "number") and PlayerPhysics.VOID_FLOOR or -19.5
     local lastGroundY = 0
     local function hasSolidBelow(world, x, y, z)
@@ -3444,71 +3558,92 @@ local LDC = (function()
         end
         return false
     end
-    pcall(function()
-        if PlayerPhysics and type(PlayerPhysics.knockback) == "function" and type(hookfunction) == "function" then
-            origKnockback = hookfunction(PlayerPhysics.knockback, function(...)
-                if not S.destroyed and S.antiKb then return end
-                return origKnockback(...)
-            end)
-        end
-    end)
-    pcall(function()
-        if PlayerPhysics and type(PlayerPhysics.step) == "function" and type(hookfunction) == "function" then
-            origPhysicsStep = hookfunction(PlayerPhysics.step, function(state, world, input, effects)
-                if not S.destroyed and type(state) == "table" then
-                    local curMatch = inMatch()
-                    if curMatch and state.onGround and type(state.y) == "number" and hasSolidBelow(world, state.x, state.y - 0.1, state.z) then
-                        lastGroundY = state.y
-                    end
-                    local function applyVirtualFloor()
-                        if not S.antiVoid or not curMatch or type(state.y) ~= "number" then return end
-                        -- Only activate virtual floor if there is NO solid block anywhere below (true void)
-                        local triggerY = math.max(voidFloor + 3, lastGroundY - 2.5)
-                        if state.y < triggerY and not hasSolidBelow(world, state.x, state.y, state.z) then
-                            state.y = triggerY
-                            if (tonumber(state.vy) or 0) < 0 then state.vy = 0 end
-                            state.onGround = true
-                        end
-                    end
-                    local fwd = (type(input) == "table" and tonumber(input.forward)) or 0
-                    local str = (type(input) == "table" and tonumber(input.strafe)) or 0
-                    local moving = (math.abs(fwd) > 0.01 or math.abs(str) > 0.01)
-                    local sneaking = (type(input) == "table" and input.sneak == true)
-                    local usingItem = (type(input) == "table" and input.using == true)
-                    local wasBelowForward = (fwd < 0.8)
-                    if S.alwaysSprint and moving and not sneaking and not usingItem and type(input) == "table" then
-                        input.sprint = true
-                        state.sprinting = true
-                    end
-                    -- Apply velocity boost BEFORE origPhysicsStep so collision detection stops cleanly at walls
-                    if moving and not sneaking and type(state.vx) == "number" and type(state.vz) == "number" then
-                        local boost = 1
-                        if S.alwaysSprint and not usingItem and wasBelowForward then
-                            boost = boost * 1.18
-                        end
-                        if S.speedBoost and S.speedMult > 1 then
-                            boost = boost * (1 + (S.speedMult - 1) * 0.65)
-                        end
-                        if boost > 1 then
-                            state.vx = state.vx * boost
-                            state.vz = state.vz * boost
-                        end
-                    end
-                    local res = origPhysicsStep(state, world, input, effects)
-                    if S.alwaysSprint and moving and not sneaking and not usingItem then
-                        state.sprinting = true
-                    end
-                    applyVirtualFloor()
-                    return res
-                end
-                return origPhysicsStep(state, world, input, effects)
-            end)
-        end
-    end)
 
-    -- Bow Aimbot + Silent Aim + Camera FOV
-    local ActionCtrl = nil
-    pcall(function() ActionCtrl = require(LocalPlayer.PlayerScripts.Client.Controllers.ActionController) end)
+    local function ensureKnockbackHook()
+        if knockbackHooked then return true end
+        if not PlayerPhysics or type(PlayerPhysics.knockback) ~= "function" then return false end
+        origKnockback = installHook(PlayerPhysics.knockback, function(...)
+            if not S.destroyed and S.antiKb then return end
+            return origKnockback(...)
+        end)
+        knockbackHooked = type(origKnockback) == "function"
+        return knockbackHooked
+    end
+
+    local function ensurePhysicsHook()
+        if physicsStepHooked then return true end
+        if not PlayerPhysics or type(PlayerPhysics.step) ~= "function" then return false end
+        origPhysicsStep = installHook(PlayerPhysics.step, function(state, world, input, effects)
+            if type(origPhysicsStep) ~= "function" then return end
+            if S.destroyed or type(state) ~= "table" or not (S.alwaysSprint or S.speedBoost or S.antiVoid) then
+                return origPhysicsStep(state, world, input, effects)
+            end
+
+            local curMatch = false
+            local moving, sneaking, usingItem = false, false, false
+            pcall(function()
+                curMatch = inMatch()
+                if S.antiVoid and curMatch and state.onGround and type(state.y) == "number"
+                    and hasSolidBelow(world, state.x, state.y - 0.1, state.z) then
+                    lastGroundY = state.y
+                end
+
+                local fwd = (type(input) == "table" and tonumber(input.forward)) or 0
+                local str = (type(input) == "table" and tonumber(input.strafe)) or 0
+                moving = (math.abs(fwd) > 0.01 or math.abs(str) > 0.01)
+                sneaking = (type(input) == "table" and input.sneak == true)
+                usingItem = (type(input) == "table" and input.using == true)
+                local wasBelowForward = (fwd < 0.8)
+
+                if S.alwaysSprint and moving and not sneaking and not usingItem and type(input) == "table" then
+                    input.sprint = true
+                    state.sprinting = true
+                end
+                if moving and not sneaking and type(state.vx) == "number" and type(state.vz) == "number" then
+                    local boost = 1
+                    if S.alwaysSprint and not usingItem and wasBelowForward then
+                        boost = boost * 1.18
+                    end
+                    if S.speedBoost and S.speedMult > 1 then
+                        boost = boost * (1 + (S.speedMult - 1) * 0.65)
+                    end
+                    if boost > 1 then
+                        state.vx = state.vx * boost
+                        state.vz = state.vz * boost
+                    end
+                end
+            end)
+
+            local res = origPhysicsStep(state, world, input, effects)
+            pcall(function()
+                if S.alwaysSprint and moving and not sneaking and not usingItem then
+                    state.sprinting = true
+                end
+                if S.antiVoid and curMatch and type(state.y) == "number" then
+                    local triggerY = math.max(voidFloor + 3, lastGroundY - 2.5)
+                    if state.y < triggerY and not hasSolidBelow(world, state.x, state.y, state.z) then
+                        state.y = triggerY
+                        if (tonumber(state.vy) or 0) < 0 then state.vy = 0 end
+                        state.onGround = true
+                    end
+                end
+            end)
+            return res
+        end)
+        physicsStepHooked = type(origPhysicsStep) == "function"
+        return physicsStepHooked
+    end
+
+    function API.setPhysicsFlag(field, on)
+        S[field] = on == true
+        if S[field] then ensurePhysicsHook() end
+    end
+
+    function API.setAntiKb(on)
+        S.antiKb = on == true
+        if S.antiKb then ensureKnockbackHook() end
+    end
+
     local function bestBowTarget(maxDist)
         local mr = myRoot()
         if not mr then return nil, nil end
@@ -3531,26 +3666,34 @@ local LDC = (function()
             vel.Z * flightTime
         )
     end
-    local origAimDirection = nil
-    pcall(function()
-        if ActionCtrl and type(ActionCtrl.aimDirection) == "function" and type(hookfunction) == "function" then
-            origAimDirection = hookfunction(ActionCtrl.aimDirection, function(...)
-                if not S.destroyed and S.silentAim and inMatch() then
-                    local mr = myRoot()
-                    local best, bestD = bestBowTarget(180)
-                    if mr and best then
-                        local origin = eyePosOf(mr)
-                        local aimPos = predictedBowPos(best, bestD)
-                        local dir = aimPos - origin
-                        if dir.Magnitude > 0.01 then
-                            return dir.Unit
-                        end
+
+    local function ensureAimHook()
+        if aimHooked then return true end
+        if not ActionCtrl or type(ActionCtrl.aimDirection) ~= "function" then return false end
+        origAimDirection = installHook(ActionCtrl.aimDirection, function(...)
+            if not S.destroyed and S.silentAim and inMatch() then
+                local mr = myRoot()
+                local best, bestD = bestBowTarget(180)
+                if mr and best then
+                    local origin = eyePosOf(mr)
+                    local aimPos = predictedBowPos(best, bestD)
+                    local dir = aimPos - origin
+                    if dir.Magnitude > 0.01 then
+                        return dir.Unit
                     end
                 end
-                return origAimDirection(...)
-            end)
-        end
-    end)
+            end
+            return origAimDirection(...)
+        end)
+        aimHooked = type(origAimDirection) == "function"
+        return aimHooked
+    end
+
+    function API.setSilentAim(on)
+        S.silentAim = on == true
+        if S.silentAim then ensureAimHook() end
+    end
+
     local fovApplied = false
     local fovLocking = false
     local fovCamConn = nil
@@ -4100,8 +4243,14 @@ local LDC = (function()
     function API.unload()
         S.destroyed = true
         S.killAura = false
+        auraAcc = 0
         S.bedNuker = false
         S.alwaysSprint = false
+        S.speedBoost = false
+        S.antiVoid = false
+        S.antiKb = false
+        S.silentAim = false
+        S.autoBlock = false
         S.spectate = false
         pcall(restoreSelfCamera)
         pcall(function() if specBar then specBar:Destroy() end end)
@@ -4114,8 +4263,12 @@ local LDC = (function()
             end
         end
         local specList = { LocalPlayer }
-    local specIdx = 1
-    pcall(function() RunService:UnbindFromRenderStep("NoxenLDC_FOV") end)
+        local specIdx = 1
+        if physicsStepHooked and PlayerPhysics then restoreHook(PlayerPhysics.step) end
+        if knockbackHooked and PlayerPhysics then restoreHook(PlayerPhysics.knockback) end
+        if aimHooked and ActionCtrl then restoreHook(ActionCtrl.aimDirection) end
+        physicsStepHooked, knockbackHooked, aimHooked = false, false, false
+        pcall(function() RunService:UnbindFromRenderStep("NoxenLDC_FOV") end)
         for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
         for _, hl in pairs(hlPool) do pcall(function() hl:Destroy() end) end
         for _, dtag in pairs(dropTagPool) do pcall(function() dtag:Destroy() end) end
@@ -4125,13 +4278,18 @@ local LDC = (function()
         pcall(function() if WS.CurrentCamera and fovApplied then WS.CurrentCamera.FieldOfView = 70 end end)
         pcall(function() if espFolder then espFolder:Destroy() end end)
     end
-    if getgenv then getgenv()._NoxenLDCUnload = API.unload end
+    SharedEnv._NoxenLDCUnload = API.unload
     return API
 end)()
 LDC_UNLOAD = LDC.unload
 
 -- ===================== Luta de Cama tabs =====================
-local UNSAFE_ON_LOAD = { killAura = true, bedNuker = true }
+local UNSAFE_ON_LOAD = {
+    killAura = true, bedNuker = true, antiKb = true, autoBlock = true,
+    bowAimbot = true, silentAim = true, autoProtectBed = true,
+    alwaysSprint = true, speedBoost = true, antiVoid = true,
+    spectate = true, thirdPerson = true, autoBuy = true
+}
 local function SyncSavedToggle(label, field, defaultVal)
     local v = LoadVal("toggle:" .. label, defaultVal) == true
     if UNSAFE_ON_LOAD[field] and v then
@@ -4172,7 +4330,7 @@ end
 local CombatTab = NoxenHub:AddTab("Combat", Icons.Sword)
 CombatTab:AddSection("Kill Aura")
 CombatTab:AddToggleWithKeybind("Kill Aura", SyncSavedToggle("Kill Aura", "killAura", false), Enum.KeyCode.K, function(v)
-    LDC.state.killAura = v
+    LDC.setKillAura(v)
 end)
 local savedWeapon = LoadVal("dropdown:Aura Weapon", "All")
 LDC.state.auraWeapon = savedWeapon
@@ -4195,7 +4353,7 @@ CombatTab:AddCheckbox("Skip Teammates", SyncSavedCheck("Skip Teammates", "auraSk
     LDC.state.auraSkipTeam = v
 end)
 CombatTab:AddToggle("Anti-Knockback", SyncSavedToggle("Anti-Knockback", "antiKb", false), function(v)
-    LDC.state.antiKb = v
+    LDC.setAntiKb(v)
 end)
 CombatTab:AddToggle("Auto Block", SyncSavedToggle("Auto Block", "autoBlock", false), function(v)
     LDC.state.autoBlock = v
@@ -4205,11 +4363,11 @@ CombatTab:AddToggle("Bow Aimbot", SyncSavedToggle("Bow Aimbot", "bowAimbot", fal
     LDC.state.bowAimbot = v
 end)
 CombatTab:AddToggle("Silent Aim", SyncSavedToggle("Silent Aim", "silentAim", false), function(v)
-    LDC.state.silentAim = v
+    LDC.setSilentAim(v)
 end)
 CombatTab:AddSection("Bed Nuker")
 CombatTab:AddToggle("Bed Nuker", SyncSavedToggle("Bed Nuker", "bedNuker", false), function(v)
-    LDC.state.bedNuker = v
+    LDC.setBedNuker(v)
 end)
 CombatTab:AddSlider("Nuker Range", 6, 20, SyncSavedSlider("Nuker Range", "nukeRange", 14), function(v)
     LDC.state.nukeRange = v
@@ -4262,10 +4420,10 @@ end)
 local UtilityTab = NoxenHub:AddTab("Utility", Icons.User)
 UtilityTab:AddSection("Automation")
 UtilityTab:AddToggle("Always Sprint", SyncSavedToggle("Always Sprint", "alwaysSprint", false), function(v)
-    LDC.state.alwaysSprint = v
+    LDC.setPhysicsFlag("alwaysSprint", v)
 end)
 UtilityTab:AddToggle("Speed Boost", SyncSavedToggle("Speed Boost", "speedBoost", false), function(v)
-    LDC.state.speedBoost = v
+    LDC.setPhysicsFlag("speedBoost", v)
 end)
 UtilityTab:AddSlider("Speed Multiplier (x0.1)", 10, 15, math.min(15, SyncSavedSlider("Speed Multiplier (x0.1)", "speedTenths", 13)), function(v)
     LDC.state.speedTenths = math.min(15, v)
@@ -4274,7 +4432,7 @@ end)
 LDC.state.speedTenths = math.min(15, LDC.state.speedTenths)
 LDC.state.speedMult = LDC.state.speedTenths / 10
 UtilityTab:AddToggle("Anti Void", SyncSavedToggle("Anti Void", "antiVoid", false), function(v)
-    LDC.state.antiVoid = v
+    LDC.setPhysicsFlag("antiVoid", v)
 end)
 UtilityTab:AddToggle("Spectate", SyncSavedToggle("Spectate", "spectate", false), function(v)
     LDC.setSpectate(v)
@@ -4700,7 +4858,7 @@ StatsPill.Name = "NoxenStatsHUD"
 StatsPill.Size = UDim2.new(0, 304, 0, 36)
 StatsPill.Position = UDim2.new(0.5, -152, 0, 14)
 StatsPill.BackgroundColor3 = Theme.Surface
-StatsPill.Active = true
+StatsPill.Active = false
 StatsPill.Visible = LoadVal("toggle:Performance HUD", false) == true
 StatsPill.ZIndex = 40
 StatsPill.Parent = ScreenGui
