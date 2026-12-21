@@ -1349,12 +1349,14 @@ local function GetResponsiveScale()
 end
 
 local isAnimating = false
+local ViewportClampers = {}
 
 local function ApplyResponsiveScale()
     local sc = GetResponsiveScale()
     if Main.Visible and not isAnimating then
         MainScale.Scale = sc
     end
+    for _, fn in ipairs(ViewportClampers) do pcall(fn) end
 end
 
 local function BindViewportResponsive()
@@ -2104,6 +2106,9 @@ NotifyLayout.Padding = UDim.new(0, 10)
 NotifyLayout.Parent = NotifyHolder
 
 local NoxenHub = {}
+local QuickKeybindToggles = {}
+local RefreshMobileQuick = nil
+local MobileQuickTitleLbl = nil
 local tabs = {}
 local activeTab = nil
 local tabOrder = 0
@@ -4228,7 +4233,13 @@ function NoxenHub:AddTab(name, iconId)
                 BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
             }):Play()
             if onToggle then pcall(onToggle, state) end
+            if RefreshMobileQuick then pcall(RefreshMobileQuick) end
         end
+        QuickKeybindToggles[#QuickKeybindToggles + 1] = {
+            Label = label,
+            Set = SetState,
+            Get = function() return state == true end
+        }
 
         row.MouseButton1Click:Connect(function()
             SetState(not state)
@@ -4666,6 +4677,7 @@ local HubI18nEnToPt = {
     ["GLOBAL CONFIG"] = "CONFIGURAÇÃO GLOBAL",
     ["Interface Color"] = "Cor da Interface",
     ["Language"] = "Idioma",
+    ["Mobile Keybind"] = "Keybind Mobile",
     ["Panel Keybind"] = "Tecla do Painel",
     ["Search..."] = "Pesquisar...",
     ["SERVER"] = "SERVIDOR",
@@ -4701,6 +4713,9 @@ local function ApplyHubLanguage(lang)
                 end
             end
         end
+    end
+    if MobileQuickTitleLbl then
+        MobileQuickTitleLbl.Text = isPt and "Binds Mobile" or "Quick Binds"
     end
 end
 
@@ -4860,6 +4875,208 @@ end
 SettingsTab:AddToggle("Performance HUD", false, function(on)
     StatsPill.Visible = on
 end)
+
+do
+    local function NoxViewportSize()
+        local cam = workspace.CurrentCamera
+        return (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+    end
+    local rowCount = math.max(1, #QuickKeybindToggles)
+    local fullHeight = 48 + rowCount * 42 + 8
+    local collapsed = LoadVal("mobileQuickCollapsed", false) == true
+    local quickPanel = Instance.new("Frame")
+    quickPanel.Name = "NoxenMobileKeybinds"
+    quickPanel.Size = UDim2.new(0, 210, 0, collapsed and 42 or fullHeight)
+    quickPanel.Position = UDim2.new(1, -222, 0, 96)
+    quickPanel.BackgroundColor3 = Theme.Bg
+    quickPanel.BackgroundTransparency = 0.04
+    quickPanel.BorderSizePixel = 0
+    quickPanel.ClipsDescendants = true
+    quickPanel.Active = true
+    quickPanel.Visible = LoadVal("toggle:Mobile Keybind", false) == true
+    quickPanel.ZIndex = 34
+    quickPanel.Parent = ScreenGui
+    local qpC = Instance.new("UICorner")
+    qpC.CornerRadius = UDim.new(0, 14)
+    qpC.Parent = quickPanel
+    local qpS = Instance.new("UIStroke")
+    qpS.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    qpS.Color = Theme.Stroke
+    qpS.Thickness = 1.1
+    qpS.Transparency = 0.22
+    qpS.Parent = quickPanel
+    StyleCard(quickPanel, qpS)
+
+    local qHeader = Instance.new("TextButton")
+    qHeader.Size = UDim2.new(1, 0, 0, 40)
+    qHeader.BackgroundTransparency = 1
+    qHeader.Text = ""
+    qHeader.AutoButtonColor = false
+    qHeader.ZIndex = 36
+    qHeader.Parent = quickPanel
+    local qAccent = Instance.new("Frame")
+    qAccent.Size = UDim2.new(0, 4, 0, 18)
+    qAccent.Position = UDim2.new(0, 12, 0.5, -9)
+    qAccent.BackgroundColor3 = Theme.Emerald
+    qAccent.BorderSizePixel = 0
+    qAccent.ZIndex = 37
+    qAccent.Parent = qHeader
+    local qAccentC = Instance.new("UICorner")
+    qAccentC.CornerRadius = UDim.new(1, 0)
+    qAccentC.Parent = qAccent
+    table.insert(AccentFills, qAccent)
+    local qTitle = Instance.new("TextLabel")
+    qTitle.Size = UDim2.new(1, -70, 1, 0)
+    qTitle.Position = UDim2.new(0, 24, 0, 0)
+    qTitle.BackgroundTransparency = 1
+    qTitle.Text = "Quick Binds"
+    qTitle.Font = Enum.Font.GothamBold
+    qTitle.TextSize = 12.5
+    qTitle.TextColor3 = Theme.Text
+    qTitle.TextXAlignment = Enum.TextXAlignment.Left
+    qTitle.ZIndex = 37
+    qTitle.Parent = qHeader
+    MobileQuickTitleLbl = qTitle
+    local qCollapse = Instance.new("TextButton")
+    qCollapse.Size = UDim2.new(0, 28, 0, 24)
+    qCollapse.Position = UDim2.new(1, -36, 0.5, -12)
+    qCollapse.BackgroundColor3 = Theme.OptionBg
+    qCollapse.Text = collapsed and "+" or "-"
+    qCollapse.Font = Enum.Font.GothamBlack
+    qCollapse.TextSize = 14
+    qCollapse.TextColor3 = Theme.SubText
+    qCollapse.AutoButtonColor = false
+    qCollapse.ZIndex = 38
+    qCollapse.Parent = qHeader
+    local qcC = Instance.new("UICorner")
+    qcC.CornerRadius = UDim.new(0, 7)
+    qcC.Parent = qCollapse
+
+    local qBody = Instance.new("Frame")
+    qBody.Size = UDim2.new(1, -16, 0, fullHeight - 48)
+    qBody.Position = UDim2.new(0, 8, 0, 44)
+    qBody.BackgroundTransparency = 1
+    qBody.Visible = not collapsed
+    qBody.ZIndex = 36
+    qBody.Parent = quickPanel
+    local qList = Instance.new("UIListLayout")
+    qList.Padding = UDim.new(0, 6)
+    qList.SortOrder = Enum.SortOrder.LayoutOrder
+    qList.Parent = qBody
+    local function IsQuickBrightAccent()
+        return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
+    end
+
+    local quickItems = {}
+    local function refreshQuickButtons()
+        for _, item in ipairs(quickItems) do
+            local on = false
+            pcall(function() on = item.entry.Get() == true end)
+            local ti = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            TweenService:Create(item.pill, ti, {
+                BackgroundColor3 = on and Theme.Emerald or Color3.fromRGB(50, 54, 70)
+            }):Play()
+            TweenService:Create(item.knob, ti, {
+                Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+                BackgroundColor3 = (on and IsQuickBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+            }):Play()
+            TweenService:Create(item.txt, ti, { TextColor3 = Theme.Text }):Play()
+            item.txt.Font = Enum.Font.GothamMedium
+        end
+    end
+    RefreshMobileQuick = refreshQuickButtons
+
+    for i, entry in ipairs(QuickKeybindToggles) do
+        local b = Instance.new("TextButton")
+        b.LayoutOrder = i
+        b.Size = UDim2.new(1, 0, 0, 38)
+        b.BackgroundColor3 = Theme.Surface
+        b.Text = ""
+        b.AutoButtonColor = false
+        b.ZIndex = 37
+        b.Parent = qBody
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0, 11)
+        bc.Parent = b
+        local bs = Instance.new("UIStroke")
+        bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        bs.Color = Theme.Stroke
+        bs.Thickness = 1
+        bs.Transparency = 0.25
+        bs.Parent = b
+        StyleCard(b, bs)
+        local tx = Instance.new("TextLabel")
+        tx.Size = UDim2.new(1, -62, 1, 0)
+        tx.Position = UDim2.new(0, 12, 0, 0)
+        tx.BackgroundTransparency = 1
+        tx.Text = tostring(entry.Label)
+        tx.Font = Enum.Font.GothamMedium
+        tx.TextSize = 11.5
+        tx.TextColor3 = Theme.SubText
+        tx.TextXAlignment = Enum.TextXAlignment.Left
+        tx.TextTruncate = Enum.TextTruncate.AtEnd
+        tx.ZIndex = 38
+        tx.Parent = b
+        local pill = Instance.new("Frame")
+        pill.Size = UDim2.new(0, 38, 0, 20)
+        pill.Position = UDim2.new(1, -50, 0.5, -10)
+        pill.BackgroundColor3 = Color3.fromRGB(50, 54, 70)
+        pill.BorderSizePixel = 0
+        pill.ZIndex = 38
+        pill.Parent = b
+        local pc = Instance.new("UICorner")
+        pc.CornerRadius = UDim.new(1, 0)
+        pc.Parent = pill
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 14, 0, 14)
+        knob.Position = UDim2.new(0, 3, 0.5, -7)
+        knob.BackgroundColor3 = Theme.Accent
+        knob.BorderSizePixel = 0
+        knob.ZIndex = 39
+        knob.Parent = pill
+        local kc = Instance.new("UICorner")
+        kc.CornerRadius = UDim.new(1, 0)
+        kc.Parent = knob
+        quickItems[#quickItems + 1] = { entry = entry, btn = b, pill = pill, knob = knob, txt = tx }
+        b.MouseButton1Click:Connect(function()
+            local cur = false
+            pcall(function() cur = entry.Get() == true end)
+            entry.Set(not cur)
+            refreshQuickButtons()
+        end)
+    end
+    table.insert(ThemeRefreshers, function() refreshQuickButtons() end)
+    refreshQuickButtons()
+
+    qCollapse.MouseButton1Click:Connect(function()
+        collapsed = not collapsed
+        SaveVal("mobileQuickCollapsed", collapsed)
+        qBody.Visible = not collapsed
+        qCollapse.Text = collapsed and "+" or "-"
+        TweenService:Create(quickPanel, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Size = UDim2.new(0, 210, 0, collapsed and 42 or fullHeight)
+        }):Play()
+    end)
+    MakeDraggable(qHeader, quickPanel)
+    local function ClampMobileQuickPanel()
+        local vp = NoxViewportSize()
+        local pos = quickPanel.Position
+        local w, h = quickPanel.AbsoluteSize.X, quickPanel.AbsoluteSize.Y
+        if w <= 0 then w = 210 end
+        if h <= 0 then h = fullHeight end
+        local x = pos.X.Scale * vp.X + pos.X.Offset
+        local y = pos.Y.Scale * vp.Y + pos.Y.Offset
+        x = math.clamp(x, 8, math.max(8, vp.X - w - 8))
+        y = math.clamp(y, 8, math.max(8, vp.Y - h - 8))
+        quickPanel.Position = UDim2.new(0, x, 0, y)
+    end
+    table.insert(ViewportClampers, ClampMobileQuickPanel)
+    ClampMobileQuickPanel()
+
+    SettingsTab:AddToggle("Mobile Keybind", false, function(on)
+        quickPanel.Visible = on == true
+    end)
+end
 
 SettingsTab:AddKeybind("Panel Keybind", ToggleKey, function(newKey)
     ToggleKey = newKey
