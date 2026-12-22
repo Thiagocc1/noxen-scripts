@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local syn = (typeof(syn) == "table" and syn) or nil
+local SharedEnv = (typeof(getgenv) == "function" and getgenv()) or _G
 local fullUnload = nil
 local espState = nil
 local CardPresets = nil
@@ -37,7 +38,7 @@ local function getSafeGuiParent()
 end
 local safeGuiParent = getSafeGuiParent()
 pcall(function()
-    if getgenv and getgenv()._NoxenCleanup then pcall(getgenv()._NoxenCleanup) end
+    if SharedEnv._NoxenCleanup then pcall(SharedEnv._NoxenCleanup) end
     local targets = {"NoxenFTFGui", "NoxenAutoTyperGui", "NoxenUIGui", "NoxenCrosshairGui", "NoxenShiftLockGui", "DropdownOverlay"}
     local function cleanAll(parent)
         if not parent then return end
@@ -87,7 +88,7 @@ pcall(function()
                 end
             end
         end
-        getgenv()._NoxenNamecallHook = nil
+        SharedEnv._NoxenNamecallHook = nil
         cleanSignal(RunService.Heartbeat)
         cleanSignal(RunService.RenderStepped)
         cleanSignal(RunService.Stepped)
@@ -198,9 +199,13 @@ local appConfig = {
     tpPcKey = "X",
 }
 local function safeReadFile(path)
-    if typeof(readfile) == "function" and typeof(isfile) == "function" then
-        local okExists, exists = pcall(isfile, path)
-        if okExists and exists then
+    if typeof(readfile) == "function" then
+        local canRead = true
+        if typeof(isfile) == "function" then
+            local okExists, exists = pcall(isfile, path)
+            canRead = okExists and exists == true
+        end
+        if canRead then
             local okRead, content = pcall(readfile, path)
             if okRead and content and #content > 0 then
                 return content
@@ -215,7 +220,7 @@ local function safeWriteFile(path, content)
     end
 end
 pcall(function()
-    local raw = nil
+    local raw = safeReadFile(CONFIG_FILE)
     if raw then
         local decoded = HttpService:JSONDecode(raw)
         if typeof(decoded) == "table" then
@@ -4013,7 +4018,7 @@ do
         if FTF.applyNoFog then pcall(function() FTF.applyNoFog(false) end) end
         if FTF.applyFullbright then pcall(function() FTF.applyFullbright(false) end) end
         if FTF.setAntiSeer then pcall(function() FTF.setAntiSeer(false) end) end
-        getgenv()._NoxenNamecallHook = nil
+        SharedEnv._NoxenNamecallHook = nil
         if FTF.connManualActionBegan then pcall(function() FTF.connManualActionBegan:Disconnect() end); FTF.connManualActionBegan = nil end
         if FTF.connManualActionEnded then pcall(function() FTF.connManualActionEnded:Disconnect() end); FTF.connManualActionEnded = nil end
         if FTF.connCharTriggerHook then pcall(function() FTF.connCharTriggerHook:Disconnect() end); FTF.connCharTriggerHook = nil end
@@ -4100,9 +4105,7 @@ do
         pcall(function() if ShiftLockGui then ShiftLockGui:Destroy() end end)
         clearAllHighlights()
     end
-    if getgenv then
-        getgenv()._NoxenCleanup = fullUnload
-    end
+    SharedEnv._NoxenCleanup = fullUnload
     local rep = game:GetService("ReplicatedStorage")
     local isGameActive = rep:WaitForChild("IsGameActive", 5)
     local gameStatus = rep:WaitForChild("GameStatus", 5)
@@ -4872,14 +4875,14 @@ do
             FTF.eLast = tick()
         end
     end)
-    getgenv()._NoxenActiveESPState = {}
-    getgenv()._NoxenActiveFTF = {}
-    getgenv()._NoxenDebug = { espState = espState, FTF = FTF }
-    getgenv()._NoxenNamecallHandler = function(oldNamecall, self, ...)
+    SharedEnv._NoxenActiveESPState = {}
+    SharedEnv._NoxenActiveFTF = {}
+    SharedEnv._NoxenDebug = { espState = espState, FTF = FTF }
+    SharedEnv._NoxenNamecallHandler = function(oldNamecall, self, ...)
         return oldNamecall(self, ...)
     end
-    getgenv()._NoxenHookedNamecall = true
-    getgenv()._NoxenHookedNamecallV2 = true
+    SharedEnv._NoxenHookedNamecall = true
+    SharedEnv._NoxenHookedNamecallV2 = true
     FTF.isUserBusy = function()
         local char = LocalPlayer.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -4954,31 +4957,37 @@ do
 
     local remoteEvent = ReplicatedStorage:FindFirstChild("RemoteEvent")
 
-    if not getgenv()._NoxenOldNamecall then
-        getgenv()._NoxenOldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local handler = getgenv()._NoxenNamecallHook
-            if handler then
-                return handler(self, ...)
+    if typeof(hookmetamethod) == "function" then
+        if not SharedEnv._NoxenOldNamecall then
+            local okHook, oldNamecall = pcall(hookmetamethod, game, "__namecall", function(self, ...)
+                local handler = SharedEnv._NoxenNamecallHook
+                if handler then
+                    return handler(self, ...)
+                end
+                return SharedEnv._NoxenOldNamecall(self, ...)
+            end)
+            if okHook and oldNamecall then
+                SharedEnv._NoxenOldNamecall = oldNamecall
             end
-            return getgenv()._NoxenOldNamecall(self, ...)
-        end)
+        end
     end
 
-    getgenv()._NoxenNamecallHook = function(self, ...)
+    SharedEnv._NoxenNamecallHook = function(self, ...)
+        if not SharedEnv._NoxenOldNamecall then return end
         local method = getnamecallmethod and getnamecallmethod()
         if method == "FireServer" and (self == remoteEvent or (self and self.Name == "RemoteEvent")) then
             if FTF.internalReset then
-                return getgenv()._NoxenOldNamecall(self, ...)
+                return SharedEnv._NoxenOldNamecall(self, ...)
             end
 
             local args = {...}
             if FTF.spoofActive and FTF.fakePos and args[1] == "Input" then
-                return getgenv()._NoxenOldNamecall(self, "Input", args[2], args[3], args[4])
+                return SharedEnv._NoxenOldNamecall(self, "Input", args[2], args[3], args[4])
             end
 
             if (espState.fastHack or espState.autoSkillCheck) and args[1] == "SetPlayerMinigameResult" then
                 args[2] = true
-                return getgenv()._NoxenOldNamecall(self, unpack(args))
+                return SharedEnv._NoxenOldNamecall(self, unpack(args))
             end
 
             if espState.fastHack then
@@ -5001,7 +5010,7 @@ do
             end
         end
 
-        return getgenv()._NoxenOldNamecall(self, ...)
+        return SharedEnv._NoxenOldNamecall(self, ...)
     end
 
     task.spawn(function()
@@ -5035,8 +5044,8 @@ do
         local startPos = root.Position
         FTF.isTravelingUnderground = true
         task.spawn(function()
+            local connStepped
             local success, err = pcall(function()
-                local connStepped
                 connStepped = RunService.Stepped:Connect(function()
                     local c = LocalPlayer.Character
                     if c and c.Parent then
@@ -5093,8 +5102,12 @@ do
                     finalRoot.AssemblyLinearVelocity = Vector3.zero
                     finalRoot.AssemblyAngularVelocity = Vector3.zero
                 end
-                if connStepped then connStepped:Disconnect() end
+                if connStepped then
+                    connStepped:Disconnect()
+                    connStepped = nil
+                end
             end)
+            if connStepped then connStepped:Disconnect() end
             FTF.isTravelingUnderground = false
         end)
     end
@@ -7038,7 +7051,7 @@ do
     MainGui.IgnoreGuiInset = true
     MainGui.Enabled = false
 end
-FTF_BRIDGE = { espState = espState, FTF = FTF, MainGui = MainGui, updatePlayers = updateAllPlayerHighlights, updateMap = updateAllMapHighlights, clearAll = clearAllHighlights, getPlayers = getPlayerNamesList, setShiftLock = setShiftLock }
+FTF_BRIDGE = { espState = espState, FTF = FTF, MainGui = MainGui, updatePlayers = updateAllPlayerHighlights, updateMap = updateAllMapHighlights, clearAll = clearAllHighlights, getPlayers = getPlayerNamesList, setShiftLock = setShiftLock, setSpeedBoost = updateSpeedBoost }
 
 
 end
@@ -7052,7 +7065,9 @@ local RunService = game:GetService("RunService")
 local MarketplaceService = game:GetService("MarketplaceService")
 
 local LocalPlayer = Players.LocalPlayer
-local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
+local GuiParent = nil
+pcall(function() GuiParent = gethui and gethui() end)
+GuiParent = GuiParent or game:GetService("CoreGui")
 
 local OLD = GuiParent:FindFirstChild("NoxenHubUI")
 if OLD then OLD:Destroy() end
@@ -7209,21 +7224,27 @@ local MainScale = Instance.new("UIScale")
 MainScale.Scale = 0.92
 MainScale.Parent = Main
 
-local function GetResponsiveScale()
+local function NoxViewportSize()
     local cam = workspace.CurrentCamera
-    local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+    return (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+end
+
+local function GetResponsiveScale()
+    local vp = NoxViewportSize()
     local sx = (vp.X - 24) / math.max(1, Main.Size.X.Offset)
     local sy = (vp.Y - 24) / math.max(1, Main.Size.Y.Offset)
     return math.clamp(math.min(1, sx, sy), 0.52, 1)
 end
 
 local isAnimating = false
+local ViewportClampers = {}
 
 local function ApplyResponsiveScale()
     local sc = GetResponsiveScale()
     if Main.Visible and not isAnimating then
         MainScale.Scale = sc
     end
+    for _, fn in ipairs(ViewportClampers) do pcall(fn) end
 end
 
 local function BindViewportResponsive()
@@ -7820,6 +7841,20 @@ local OpenPillScale = Instance.new("UIScale")
 OpenPillScale.Scale = 0.8
 OpenPillScale.Parent = OpenPill
 
+local function ClampOpenPillPosition()
+    local vp = NoxViewportSize()
+    local pos = OpenPill.Position
+    local x = pos.X.Scale * vp.X + pos.X.Offset
+    local y = pos.Y.Scale * vp.Y + pos.Y.Offset
+    local half = math.max(24, OpenPill.AbsoluteSize.X / 2)
+    x = math.clamp(x, half + 8, math.max(half + 8, vp.X - half - 8))
+    y = math.clamp(y, half + 8, math.max(half + 8, vp.Y - half - 8))
+    OpenPill.Position = UDim2.fromOffset(x, y)
+end
+table.insert(ViewportClampers, function()
+    if OpenPill.Visible then ClampOpenPillPosition() end
+end)
+
 if RealNoxenLogo then
     local pImg = Instance.new("ImageLabel")
     pImg.Size = UDim2.new(0, 28, 0, 28)
@@ -7847,6 +7882,7 @@ do
             local delta = inp.Position - dragStart
             if delta.Magnitude > 5 then pillDragged = true end
             OpenPill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            ClampOpenPillPosition()
         end
     end))
     Track(UserInputService.InputEnded:Connect(function(inp)
@@ -7885,6 +7921,7 @@ local function SetOpen(state)
         TweenService:Create(MainScale, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), { Scale = 0.9 }):Play()
         task.delay(0.22, function()
             Main.Visible = false
+            ClampOpenPillPosition()
             OpenPill.Visible = true
             OpenPillScale.Scale = 0.75
             TweenService:Create(OpenPillScale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
@@ -7960,6 +7997,9 @@ NotifyLayout.Padding = UDim.new(0, 10)
 NotifyLayout.Parent = NotifyHolder
 
 local NoxenHub = {}
+local QuickKeybindToggles = {}
+local RefreshMobileQuick = nil
+local MobileQuickTitleLbl = nil
 local tabs = {}
 local activeTab = nil
 local tabOrder = 0
@@ -10043,7 +10083,7 @@ function NoxenHub:AddTab(name, iconId)
         kc.CornerRadius = UDim.new(1, 0)
         kc.Parent = knob
 
-        local function SetState(newState)
+        local function SetState(newState, silent)
             state = newState
             SaveVal(saveToggleKey, state)
             TweenService:Create(pill, TweenInfo.new(0.16), { BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70) }):Play()
@@ -10051,8 +10091,14 @@ function NoxenHub:AddTab(name, iconId)
                 Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
                 BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
             }):Play()
-            if onToggle then pcall(onToggle, state) end
+            if not silent and onToggle then pcall(onToggle, state) end
+            if RefreshMobileQuick then pcall(RefreshMobileQuick) end
         end
+        QuickKeybindToggles[#QuickKeybindToggles + 1] = {
+            Label = label,
+            Set = SetState,
+            Get = function() return state == true end
+        }
 
         row.MouseButton1Click:Connect(function()
             SetState(not state)
@@ -10097,7 +10143,11 @@ function NoxenHub:AddTab(name, iconId)
     return tabObj
 end
 
-AnimateOpen()
+if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+    task.defer(function() SetOpen(false) end)
+else
+    AnimateOpen()
+end
 
 
 local es = FTF_BRIDGE and FTF_BRIDGE.espState or {}
@@ -10219,7 +10269,12 @@ local SurvTab = NoxenHub:AddTab("Survivor", Icons.User)
 SurvTab:AddSection("Survivor")
 SurvTab:AddToggle("Auto Skill Check", SyncT("Auto Skill Check", "autoSkillCheck", false), function(v) es.autoSkillCheck = v end)
 SurvTab:AddToggle("Remote Hack PC", SyncT("Remote Hack PC", "fastHack", false), function(v) es.fastHack = v end)
-SurvTab:AddToggleWithKeybind("TP Unfinished PC", SyncT("TP Unfinished PC", "tpUnfinishedPc", false), es.tpPcKey or Enum.KeyCode.T, function(v) es.tpUnfinishedPc = v end, function(k) es.tpPcKey = k end)
+SurvTab:AddToggleWithKeybind("TP Unfinished PC", SyncT("TP Unfinished PC", "tpUnfinishedPc", false), es.tpPcKey or Enum.KeyCode.T, function(v)
+    es.tpUnfinishedPc = v
+    if v and FTF_BRIDGE and FTF_BRIDGE.FTF and FTF_BRIDGE.FTF.teleportToUnfinishedPc then
+        task.spawn(function() pcall(FTF_BRIDGE.FTF.teleportToUnfinishedPc) end)
+    end
+end, function(k) es.tpPcKey = k end)
 SurvTab:AddToggleWithKeybind("Auto Save", SyncT("Auto Save", "autoRescue", false), es.autoSaveKey or Enum.KeyCode.R, function(v) es.autoRescue = v end, function(k) es.autoSaveKey = k end)
 SurvTab:AddToggle("Anti-Seer", SyncT("Anti-Seer", "antiSeer", false), function(v) es.antiSeer = v end)
 SurvTab:AddToggle("Auto Escape Exit", SyncT("Auto Escape Exit", "autoEscapeExit", false), function(v) es.autoEscapeExit = v end)
@@ -10386,12 +10441,21 @@ do
         state = newState
         es.tpPlayer = state
         SaveVal(saveToggleKey, state)
+        if RefreshMobileQuick then pcall(RefreshMobileQuick) end
         TweenService:Create(pill, TweenInfo.new(0.16), { BackgroundColor3 = state and Theme.Emerald or Color3.fromRGB(50, 54, 70) }):Play()
         TweenService:Create(knob, TweenInfo.new(0.16), {
             Position = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
             BackgroundColor3 = (state and IsBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
         }):Play()
+        if state and FTF_BRIDGE and FTF_BRIDGE.FTF and FTF_BRIDGE.FTF.teleportToPlayer then
+            task.spawn(function() pcall(FTF_BRIDGE.FTF.teleportToPlayer, es.selectedTpPlayer) end)
+        end
     end
+    QuickKeybindToggles[#QuickKeybindToggles + 1] = {
+        Label = "TP to Player",
+        Set = SetState,
+        Get = function() return state == true end
+    }
 
     hdr.MouseButton1Click:Connect(function()
         SetState(not state)
@@ -10556,7 +10620,17 @@ MoveTab:AddToggle("Shift Lock (CTRL)", SyncT("Shift Lock (CTRL)", "shiftLock", f
 end)
 MoveTab:AddToggle("Door Noclip", SyncT("Door Noclip", "doorNoclip", false), function(v) es.doorNoclip = v end)
 MoveTab:AddToggle("Full Noclip", SyncT("Full Noclip", "fullNoclip", false), function(v) es.fullNoclip = v end)
-MoveTab:AddToggleWithKeybind("Speed", SyncT("Speed", "speedEnabled", false), es.speedKey or Enum.KeyCode.LeftAlt, function(v) es.speedEnabled = v end, function(k) es.speedKey = k end)
+local initSpeed = SyncT("Speed", "speedEnabled", false)
+MoveTab:AddToggleWithKeybind("Speed", initSpeed, es.speedKey or Enum.KeyCode.LeftAlt, function(v)
+    if FTF_BRIDGE and FTF_BRIDGE.setSpeedBoost then
+        pcall(FTF_BRIDGE.setSpeedBoost, v)
+    else
+        es.speedEnabled = v
+    end
+end, function(k) es.speedKey = k end)
+if initSpeed and FTF_BRIDGE and FTF_BRIDGE.setSpeedBoost then
+    task.defer(function() pcall(FTF_BRIDGE.setSpeedBoost, true) end)
+end
 MoveTab:AddSlider("Speed Value", 16, 50, SyncS("Speed Value", "speedValue", 16), function(v) es.speedValue = v end)
 MoveTab:AddToggle("Fast Crawl", SyncT("Fast Crawl", "fastCrawl", false), function(v) es.fastCrawl = v end)
 MoveTab:AddSlider("Crawl Speed", 8, 40, SyncS("Crawl Speed", "fastCrawlSpeed", 16), function(v) es.fastCrawlSpeed = v end)
@@ -10799,6 +10873,7 @@ local HubI18nEnToPt = {
     ["JumpPower"] = "Força do Pulo",
     ["Interface Color"] = "Cor da Interface",
     ["Language"] = "Idioma",
+    ["Mobile Keybind"] = "Keybind Mobile",
     ["Panel Keybind"] = "Tecla do Painel",
     ["Search..."] = "Pesquisar...",
     ["SERVER"] = "SERVIDOR",
@@ -10834,6 +10909,9 @@ local function ApplyHubLanguage(lang)
                 end
             end
         end
+    end
+    if MobileQuickTitleLbl then
+        MobileQuickTitleLbl.Text = isPt and "Binds Mobile" or "Quick Binds"
     end
 end
 
@@ -10993,7 +11071,207 @@ end
 SettingsTab:AddToggle("Performance HUD", false, function(on)
     StatsPill.Visible = on
 end)
+do
+    local rowCount = math.max(1, #QuickKeybindToggles)
+    local fullHeight = 48 + rowCount * 42 + 8
+    local collapsed = LoadVal("mobileQuickCollapsed", false) == true
+    local quickPanel = Instance.new("Frame")
+    quickPanel.Name = "NoxenMobileKeybinds"
+    quickPanel.Size = UDim2.new(0, 210, 0, collapsed and 42 or fullHeight)
+    quickPanel.Position = UDim2.new(1, -222, 0, 96)
+    quickPanel.BackgroundColor3 = Theme.Bg
+    quickPanel.BackgroundTransparency = 0.04
+    quickPanel.BorderSizePixel = 0
+    quickPanel.ClipsDescendants = true
+    quickPanel.Active = true
+    quickPanel.Visible = LoadVal("toggle:Mobile Keybind", false) == true
+    quickPanel.ZIndex = 34
+    quickPanel.Parent = ScreenGui
+    local qpC = Instance.new("UICorner")
+    qpC.CornerRadius = UDim.new(0, 14)
+    qpC.Parent = quickPanel
+    local qpS = Instance.new("UIStroke")
+    qpS.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    qpS.Color = Theme.Stroke
+    qpS.Thickness = 1.1
+    qpS.Transparency = 0.22
+    qpS.Parent = quickPanel
+    StyleCard(quickPanel, qpS)
 
+    local qHeader = Instance.new("TextButton")
+    qHeader.Size = UDim2.new(1, 0, 0, 40)
+    qHeader.BackgroundTransparency = 1
+    qHeader.Text = ""
+    qHeader.AutoButtonColor = false
+    qHeader.ZIndex = 36
+    qHeader.Parent = quickPanel
+    local qAccent = Instance.new("Frame")
+    qAccent.Size = UDim2.new(0, 4, 0, 18)
+    qAccent.Position = UDim2.new(0, 12, 0.5, -9)
+    qAccent.BackgroundColor3 = Theme.Emerald
+    qAccent.BorderSizePixel = 0
+    qAccent.ZIndex = 37
+    qAccent.Parent = qHeader
+    local qAccentC = Instance.new("UICorner")
+    qAccentC.CornerRadius = UDim.new(1, 0)
+    qAccentC.Parent = qAccent
+    table.insert(AccentFills, qAccent)
+    local qTitle = Instance.new("TextLabel")
+    qTitle.Size = UDim2.new(1, -70, 1, 0)
+    qTitle.Position = UDim2.new(0, 24, 0, 0)
+    qTitle.BackgroundTransparency = 1
+    qTitle.Text = "Quick Binds"
+    qTitle.Font = Enum.Font.GothamBold
+    qTitle.TextSize = 12.5
+    qTitle.TextColor3 = Theme.Text
+    qTitle.TextXAlignment = Enum.TextXAlignment.Left
+    qTitle.ZIndex = 37
+    qTitle.Parent = qHeader
+    MobileQuickTitleLbl = qTitle
+    local qCollapse = Instance.new("TextButton")
+    qCollapse.Size = UDim2.new(0, 28, 0, 24)
+    qCollapse.Position = UDim2.new(1, -36, 0.5, -12)
+    qCollapse.BackgroundColor3 = Theme.OptionBg
+    qCollapse.Text = collapsed and "+" or "-"
+    qCollapse.Font = Enum.Font.GothamBlack
+    qCollapse.TextSize = 14
+    qCollapse.TextColor3 = Theme.SubText
+    qCollapse.AutoButtonColor = false
+    qCollapse.ZIndex = 38
+    qCollapse.Parent = qHeader
+    local qcC = Instance.new("UICorner")
+    qcC.CornerRadius = UDim.new(0, 7)
+    qcC.Parent = qCollapse
+
+    local qBody = Instance.new("Frame")
+    qBody.Size = UDim2.new(1, -16, 0, fullHeight - 48)
+    qBody.Position = UDim2.new(0, 8, 0, 44)
+    qBody.BackgroundTransparency = 1
+    qBody.Visible = not collapsed
+    qBody.ZIndex = 36
+    qBody.Parent = quickPanel
+    local qList = Instance.new("UIListLayout")
+    qList.Padding = UDim.new(0, 6)
+    qList.SortOrder = Enum.SortOrder.LayoutOrder
+    qList.Parent = qBody
+    local function IsQuickBrightAccent()
+        return Theme.Emerald.R > 0.85 and Theme.Emerald.G > 0.85 and Theme.Emerald.B > 0.85
+    end
+
+    local quickItems = {}
+    local function refreshQuickButtons()
+        for _, item in ipairs(quickItems) do
+            local on = false
+            pcall(function() on = item.entry.Get() == true end)
+            local ti = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            TweenService:Create(item.pill, ti, {
+                BackgroundColor3 = on and Theme.Emerald or Color3.fromRGB(50, 54, 70)
+            }):Play()
+            TweenService:Create(item.knob, ti, {
+                Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7),
+                BackgroundColor3 = (on and IsQuickBrightAccent()) and Color3.fromRGB(16, 18, 28) or Theme.Accent
+            }):Play()
+            TweenService:Create(item.txt, ti, { TextColor3 = Theme.Text }):Play()
+            item.txt.Font = Enum.Font.GothamMedium
+        end
+    end
+    RefreshMobileQuick = refreshQuickButtons
+
+    for i, entry in ipairs(QuickKeybindToggles) do
+        local b = Instance.new("TextButton")
+        b.LayoutOrder = i
+        b.Size = UDim2.new(1, 0, 0, 38)
+        b.BackgroundColor3 = Theme.Surface
+        b.Text = ""
+        b.AutoButtonColor = false
+        b.ZIndex = 37
+        b.Parent = qBody
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0, 11)
+        bc.Parent = b
+        local bs = Instance.new("UIStroke")
+        bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        bs.Color = Theme.Stroke
+        bs.Thickness = 1
+        bs.Transparency = 0.25
+        bs.Parent = b
+        StyleCard(b, bs)
+        local short = tostring(entry.Label)
+        if short == "Auto Protect Bed" then short = "Protect Bed" end
+        if short == "TP Unfinished PC" then short = "TP PC" end
+        if short == "TP to Player" then short = "TP Player" end
+        local tx = Instance.new("TextLabel")
+        tx.Size = UDim2.new(1, -62, 1, 0)
+        tx.Position = UDim2.new(0, 12, 0, 0)
+        tx.BackgroundTransparency = 1
+        tx.Text = short
+        tx.Font = Enum.Font.GothamMedium
+        tx.TextSize = 11.5
+        tx.TextColor3 = Theme.SubText
+        tx.TextXAlignment = Enum.TextXAlignment.Left
+        tx.TextTruncate = Enum.TextTruncate.AtEnd
+        tx.ZIndex = 38
+        tx.Parent = b
+        local pill = Instance.new("Frame")
+        pill.Size = UDim2.new(0, 38, 0, 20)
+        pill.Position = UDim2.new(1, -50, 0.5, -10)
+        pill.BackgroundColor3 = Color3.fromRGB(50, 54, 70)
+        pill.BorderSizePixel = 0
+        pill.ZIndex = 38
+        pill.Parent = b
+        local pc = Instance.new("UICorner")
+        pc.CornerRadius = UDim.new(1, 0)
+        pc.Parent = pill
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 14, 0, 14)
+        knob.Position = UDim2.new(0, 3, 0.5, -7)
+        knob.BackgroundColor3 = Theme.Accent
+        knob.BorderSizePixel = 0
+        knob.ZIndex = 39
+        knob.Parent = pill
+        local kc = Instance.new("UICorner")
+        kc.CornerRadius = UDim.new(1, 0)
+        kc.Parent = knob
+        quickItems[#quickItems + 1] = { entry = entry, btn = b, pill = pill, knob = knob, txt = tx }
+        b.MouseButton1Click:Connect(function()
+            local cur = false
+            pcall(function() cur = entry.Get() == true end)
+            entry.Set(not cur)
+            refreshQuickButtons()
+        end)
+    end
+    table.insert(ThemeRefreshers, function() refreshQuickButtons() end)
+    refreshQuickButtons()
+
+    qCollapse.MouseButton1Click:Connect(function()
+        collapsed = not collapsed
+        SaveVal("mobileQuickCollapsed", collapsed)
+        qBody.Visible = not collapsed
+        qCollapse.Text = collapsed and "+" or "-"
+        TweenService:Create(quickPanel, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Size = UDim2.new(0, 210, 0, collapsed and 42 or fullHeight)
+        }):Play()
+    end)
+    MakeDraggable(qHeader, quickPanel)
+    local function ClampMobileQuickPanel()
+        local vp = NoxViewportSize()
+        local pos = quickPanel.Position
+        local w, h = quickPanel.AbsoluteSize.X, quickPanel.AbsoluteSize.Y
+        if w <= 0 then w = 210 end
+        if h <= 0 then h = fullHeight end
+        local x = pos.X.Scale * vp.X + pos.X.Offset
+        local y = pos.Y.Scale * vp.Y + pos.Y.Offset
+        x = math.clamp(x, 8, math.max(8, vp.X - w - 8))
+        y = math.clamp(y, 8, math.max(8, vp.Y - h - 8))
+        quickPanel.Position = UDim2.new(0, x, 0, y)
+    end
+    table.insert(ViewportClampers, ClampMobileQuickPanel)
+    ClampMobileQuickPanel()
+
+    SettingsTab:AddToggle("Mobile Keybind", false, function(on)
+        quickPanel.Visible = on == true
+    end)
+end
 SettingsTab:AddKeybind("Panel Keybind", ToggleKey, function(newKey)
     ToggleKey = newKey
     NoxenHub:Notify("Keybind", "Toggle key set to " .. newKey.Name, 2)
