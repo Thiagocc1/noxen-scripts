@@ -1,1 +1,1 @@
-loadstring(game:HttpGet("https://noxenauth.cloud/raw/nx_738v3lmus7"))()
+loadstring(game:HttpGet("https://noxenauth.cloud/raw/nx_m3px5hsgbl"))()
